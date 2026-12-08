@@ -1,0 +1,6 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "web", "runtimeExecutable": "sh", "runtimeArgs": ["scripts/serve.sh"], "port": 8080 }
+  ]
+}

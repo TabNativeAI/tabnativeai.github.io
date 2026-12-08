@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TabNative.ai</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="brand" title="Local LLM agent — runs entirely in this tab">TabNative<span>.ai</span></div>
+  <button id="modelPill" class="pill" title="Models">No model</button>
+  <span id="status" class="status" data-state="starting" title="Agent state"><i></i><b>starting</b></span>
+  <span class="spacer"></span>
+  <button id="stopBtn" class="btn" title="Stop the agent after the current step (Esc)" disabled>■ Stop</button>
+  <button id="killBtn" class="btn danger" title="Kill: terminate the engine immediately (Shift+Esc)">✕ Kill</button>
+</header>
+<nav id="tabs">
+  <button data-view="chat" class="on">Chat</button>
+  <button data-view="models">Models</button>
+  <button data-view="tools">Capabilities</button>
+  <button data-view="log">Log <span id="logCount" class="count"></span></button>
+  <button data-view="settings">Settings</button>
+</nav>
+<main>
+  <section id="view-chat" class="view on">
+    <div id="messages" class="messages">
+      <div id="welcome" class="welcome">
+        <h2>A private AI agent in your browser tab</h2>
+        <p>Everything runs locally in WebAssembly — prompts, pages and answers never leave your device.</p>
+        <p id="welcomeAction"></p>
+      </div>
+    </div>
+    <div id="activity" class="activity" hidden></div>
+    <div id="attachRow" class="attach-row" hidden></div>
+    <form id="composer" class="composer">
+      <button id="attachBtn" class="btn" type="button" title="Attach text or PDF files (or drop / paste them here)">📎</button>
+      <input id="attachPick" type="file" multiple hidden>
+      <textarea id="input" rows="1" placeholder="Give the agent a task…" autocomplete="off"></textarea>
+      <button id="sendBtn" class="btn primary" type="submit">Send</button>
+    </form>
+    <div class="subbar">
+      <span id="stepInfo"></span>
+      <span id="ctxInfo" class="ctx-info" hidden></span>
+      <select id="ctxPick" class="ctx-pick" title="Context window size (reloads active model)">
+        <option value="1024">1k ctx</option>
+        <option value="2048">2k ctx</option>
+        <option value="4096">4k ctx</option>
+        <option value="8192">8k ctx</option>
+        <option value="16384">16k ctx</option>
+        <option value="32768">32k ctx</option>
+      </select>
+      <span class="spacer"></span>
+      <button id="viewCtxBtn" class="link" type="button" title="Inspect raw prompt sent to the model">Prompt</button>
+      <button id="newChat" class="link" type="button">New chat</button>
+    </div>
+  </section>
+
+  <section id="view-models" class="view">
+    <div class="toolbar">
+      <span id="storage" class="muted"></span><span class="spacer"></span>
+      <button id="openDisk" class="btn" title="Run a .gguf file from disk without copying it">Open from disk</button>
+      <button id="importDisk" class="btn" title="Copy a .gguf file from disk into the browser library">Import</button>
+      <input id="filePick" type="file" accept=".gguf" hidden>
+    </div>
+    <div id="loadBar" class="progress" hidden><div></div><span></span></div>
+    <h3>Library &amp; recommended</h3>
+    <div id="modelList" class="list"></div>
+    <h3>Hugging Face</h3>
+    <form id="hfForm" class="row">
+      <input id="hfQuery" placeholder="Search GGUF models, e.g. abliterated 0.5B" value="abliterated 0.5B">
+      <button class="btn" type="submit">Search</button>
+    </form>
+    <div id="hfResults" class="list"></div>
+  </section>
+
+  <section id="view-tools" class="view">
+    <p class="muted">Choose what the agent may do. <b>Auto</b> runs without asking, <b>Ask</b> waits for your approval, <b>Off</b> hides the tool from the model.</p>
+    <div class="row wrap" id="presets">
+      <button class="btn" data-preset="auto">Full auto</button>
+      <button class="btn" data-preset="ask">Ask before actions</button>
+      <button class="btn" data-preset="read">Read-only</button>
+      <button class="btn" data-preset="off">All off</button>
+    </div>
+    <label class="field inline">Max autonomous steps per task <input id="maxSteps" type="number" min="0" max="100"></label>
+    <div id="toolList" class="list"></div>
+  </section>
+
+  <section id="view-log" class="view">
+    <div class="toolbar wrap">
+      <select id="logFilter">
+        <option value="all">All events</option><option value="tool">Tool calls</option><option value="error">Errors</option><option value="model">Model</option>
+      </select>
+      <span class="spacer"></span>
+      <button id="showContext" class="btn">Raw context</button>
+      <button id="selftest" class="btn">Self-test</button>
+      <button id="exportLog" class="btn">Export</button>
+      <button id="clearLog" class="btn">Clear</button>
+    </div>
+    <div id="stats" class="stats"></div>
+    <pre id="contextView" class="context" hidden></pre>
+    <div id="logList" class="log"></div>
+  </section>
+
+  <section id="view-settings" class="view">
+    <form id="settingsForm" class="settings"></form>
+    <p class="muted small">TabNative.ai · Rust → WebAssembly engine, zero dependencies · <a href="https://github.com" id="srcLink" target="_blank" rel="noopener" hidden>source</a></p>
+  </section>
+</main>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

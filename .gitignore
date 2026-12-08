@@ -1,0 +1,4 @@
+target/
+*.gguf
+web/tn_core.wasm
+extension/app/

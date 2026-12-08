@@ -1,0 +1,10 @@
+mod agent_tests;
+mod chat_tests;
+mod engine_tests;
+mod gguf_tests;
+mod json_tests;
+mod model_tests;
+mod quant_tests;
+mod tokenizer_tests;
+mod tools_tests;
+mod pdf_tests;
