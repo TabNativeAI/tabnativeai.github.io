@@ -101,6 +101,7 @@ pub struct Agent {
     pending: Vec<Call>,
     recent_calls: Vec<(String, String, String)>, // (name, args_json, result) for current user turn
     repeat_blocks: usize,
+    force_answer: bool,
     stop_ids: Vec<u32>,
     gen_prefix: String,
     gen_t0: f64,
@@ -136,6 +137,7 @@ impl Agent {
             pending: Vec::new(),
             recent_calls: Vec::new(),
             repeat_blocks: 0,
+            force_answer: false,
             stop_ids,
             gen_prefix: String::new(),
             gen_t0: 0.0,
@@ -209,6 +211,10 @@ impl Agent {
     /// System prompt including the tool manifest (only tools that are not Off).
     pub fn system_text(&self) -> String {
         let mut s = self.set.system.clone();
+        if self.force_answer {
+            s.push_str("\n\nDo not call any tools. Answer the user directly using the information you already have.");
+            return s;
+        }
         let tools: Vec<&Tool> = self.set.tools.iter().filter(|t| t.mode != Mode::Off).collect();
         if !tools.is_empty() {
             s.push_str("\n\n# Tools\n\nYou may call one or more functions to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>");
@@ -281,6 +287,7 @@ impl Agent {
         self.steps = 0;
         self.recent_calls.clear();
         self.repeat_blocks = 0;
+        self.force_answer = false;
         self.begin_prefill();
         J::obj().set("ev", "started")
     }
@@ -584,7 +591,8 @@ impl Agent {
         if !raw.trim().is_empty() || reason != "stopped" {
             self.msgs.push(Msg { ids, ..Msg::new(Role::Assistant, raw.clone()) });
         }
-        let calls = if reason == "stopped" { Vec::new() } else { parse_tool_calls(&raw) };
+        let was_forced = std::mem::take(&mut self.force_answer);
+        let calls = if reason == "stopped" || was_forced { Vec::new() } else { parse_tool_calls(&raw) };
         if calls.is_empty() {
             return J::obj().set("ev", "done").set("reason", reason).set("stats", self.stats.clone());
         }
@@ -652,6 +660,8 @@ impl Agent {
                     .set("reason", "loop_detected")
                     .set("stats", self.stats.clone());
             }
+            // Strip tools from the next turn so the model produces a final reply instead of looping.
+            self.force_answer = true;
         } else {
             self.repeat_blocks = 0;
         }
@@ -751,6 +761,7 @@ impl Agent {
         self.pending.clear();
         self.recent_calls.clear();
         self.repeat_blocks = 0;
+        self.force_answer = false;
         self.state = State::Idle;
         self.steps = 0;
     }

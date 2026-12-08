@@ -355,9 +355,9 @@ fn special_tool_tags_and_exact_replay() {
 }
 
 #[test]
-fn repeated_identical_tool_calls_are_nudged_blocked_and_stopped() {
+fn repeated_identical_tool_calls_are_nudged_blocked_and_forced_to_answer() {
     let call = r#"<tool_call>{"name":"calculator","arguments":{"expression":"1+1"}}</tool_call>"#;
-    let (mut a, _) = agent(&[call, call, call, call]);
+    let (mut a, _) = agent(&[call, call, call, &format!("The answer is 2.{END}")]);
     a.configure(&tools_cfg("auto"));
     a.user("loop");
 
@@ -373,17 +373,19 @@ fn repeated_identical_tool_calls_are_nudged_blocked_and_stopped() {
     a.tool_result(&J::obj().set("id", id2).set("result", "2"));
     assert!(a.msgs.last().unwrap().content.contains("Do not repeat it"));
 
-    // 3rd identical call: blocked immediately, model gets one more chance to answer
+    // 3rd identical call: blocked immediately and tools are removed on the next turn
     let (evs, _) = run(&mut a);
     let tc = last_ev(&evs);
     assert_eq!(tc.gs("ev"), Some("tool_calls"));
     assert!(tc.get("calls").unwrap().arr().unwrap()[0].gs("blocked").is_some());
+    assert!(!a.system_text().contains("<tools>"), "tools should be suppressed for forced final answer");
 
-    // 4th identical call: model ignored block, loop_detected stops the agent
-    let (evs, _) = run(&mut a);
+    // 4th turn: model produces a final reply
+    let (evs, text) = run(&mut a);
     let done = last_ev(&evs);
     assert_eq!(done.gs("ev"), Some("done"));
-    assert_eq!(done.gs("reason"), Some("loop_detected"));
+    assert_eq!(done.gs("reason"), Some("stop"));
+    assert_eq!(text, "The answer is 2.");
 }
 
 #[test]
