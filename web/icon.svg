@@ -1,1 +1,74 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#1c1917"/><rect x="10" y="16" width="44" height="34" rx="5" fill="none" stroke="#fafaf9" stroke-width="4"/><path d="M10 25h44" stroke="#fafaf9" stroke-width="4"/><circle cx="32" cy="38" r="5" fill="#f59e0b"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="amberGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#f59e0b" stop-opacity="0.38"/>
+      <stop offset="65%" stop-color="#f59e0b" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#f59e0b" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="amberCore" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fbbf24"/>
+      <stop offset="55%" stop-color="#f59e0b"/>
+      <stop offset="100%" stop-color="#d97706"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Background -->
+  <rect width="512" height="512" rx="112" fill="#1c1917"/>
+
+  <!-- Browser Tab Frame -->
+  <path d="M 122 126
+           H 208
+           C 218 126, 223 131, 228 140
+           L 237 156
+           C 241 162, 246 165, 254 165
+           H 390
+           C 406 165, 416 175, 416 191
+           V 382
+           C 416 398, 406 408, 390 408
+           H 122
+           C 106 408, 96 398, 96 382
+           V 152
+           C 96 136, 106 126, 122 126 Z"
+        fill="none" stroke="#fafaf9" stroke-width="16" stroke-linejoin="round" stroke-linecap="round"/>
+
+  <!-- Browser Tab Address Bar Divider -->
+  <line x1="96" y1="194" x2="416" y2="194" stroke="#fafaf9" stroke-width="14"/>
+
+  <!-- Subtle Amber Glow Behind Chip Core -->
+  <circle cx="256" cy="301" r="88" fill="url(#amberGlow)"/>
+
+  <!-- WASM Chip Pins (Top) -->
+  <line x1="228" y1="215" x2="228" y2="235" stroke="#fafaf9" stroke-width="11" stroke-linecap="round"/>
+  <line x1="256" y1="215" x2="256" y2="235" stroke="#fafaf9" stroke-width="11" stroke-linecap="round"/>
+  <line x1="284" y1="215" x2="284" y2="235" stroke="#fafaf9" stroke-width="11" stroke-linecap="round"/>
+
+  <!-- WASM Chip Pins (Bottom) -->
+  <line x1="228" y1="367" x2="228" y2="387" stroke="#fafaf9" stroke-width="11" stroke-linecap="round"/>
+  <line x1="256" y1="367" x2="256" y2="387" stroke="#fafaf9" stroke-width="11" stroke-linecap="round"/>
+  <line x1="284" y1="367" x2="284" y2="387" stroke="#fafaf9" stroke-width="11" stroke-linecap="round"/>
+
+  <!-- WASM Chip Pins (Left) -->
+  <line x1="170" y1="273" x2="190" y2="273" stroke="#fafaf9" stroke-width="11" stroke-linecap="round"/>
+  <line x1="170" y1="301" x2="190" y2="301" stroke="#fafaf9" stroke-width="11" stroke-linecap="round"/>
+  <line x1="170" y1="329" x2="190" y2="329" stroke="#fafaf9" stroke-width="11" stroke-linecap="round"/>
+
+  <!-- WASM Chip Pins (Right) -->
+  <line x1="322" y1="273" x2="342" y2="273" stroke="#fafaf9" stroke-width="11" stroke-linecap="round"/>
+  <line x1="322" y1="301" x2="342" y2="301" stroke="#fafaf9" stroke-width="11" stroke-linecap="round"/>
+  <line x1="322" y1="329" x2="342" y2="329" stroke="#fafaf9" stroke-width="11" stroke-linecap="round"/>
+
+  <!-- WASM Chip Outer Frame -->
+  <rect x="194" y="239" width="124" height="124" rx="16" fill="#1c1917" stroke="#fafaf9" stroke-width="13"/>
+
+  <!-- Inner Amber Chip Cube -->
+  <rect x="215" y="260" width="82" height="82" rx="12" fill="url(#amberCore)"/>
+
+  <!-- "AI" Monogram Inside Chip Cube -->
+  <g fill="none" stroke="#1c1917" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+    <!-- A -->
+    <path d="M 234 316 L 245 286 L 256 316"/>
+    <line x1="238" y1="307" x2="252" y2="307"/>
+    <!-- I -->
+    <line x1="274" y1="286" x2="274" y2="316"/>
+  </g>
+</svg>
