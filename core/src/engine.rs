@@ -11,13 +11,13 @@ use crate::traits::Clock;
 pub struct StagedModel {
     gguf: Gguf,
     tensors: std::collections::HashMap<String, Vec<u8>>,
-    total_bytes: usize,
+    total_bytes: u64,
 }
 
 pub struct GpuStaged {
     gguf: Gguf,
     small_names: Vec<String>,
-    total_bytes: usize,
+    total_bytes: u64,
 }
 
 pub struct Engine {
@@ -69,7 +69,7 @@ impl Engine {
     /// Stage a direct-to-GPU model load: parses only the GGUF header and returns
     /// small 1D norm/bias tensors (to read into WASM) + 2D weight tensors (to stream
     /// directly from Blob to GPUBuffer without touching WASM memory).
-    pub fn begin_gpu_model(&mut self, header: &[u8], file_len: usize) -> J {
+    pub fn begin_gpu_model(&mut self, header: &[u8], file_len: u64) -> J {
         self.unload();
         let g = match Gguf::parse(header, file_len) {
             Ok(g) => g,
@@ -168,7 +168,7 @@ impl Engine {
 
     /// Stage a >2 GB GGUF by parsing its header and allocating one buffer per tensor
     /// (bypassing wasm32's 2.14 GB `isize::MAX` single-`Vec` limit).
-    pub fn begin_model(&mut self, header: &[u8], file_len: usize) -> J {
+    pub fn begin_model(&mut self, header: &[u8], file_len: u64) -> J {
         self.unload();
         let g = match Gguf::parse(header, file_len) {
             Ok(g) => g,
@@ -218,7 +218,7 @@ impl Engine {
         info
     }
 
-    fn activate_model(&mut self, model: Model, tok: Tokenizer, bytes: usize) -> J {
+    fn activate_model(&mut self, model: Model, tok: Tokenizer, bytes: u64) -> J {
         let c = model.cfg.clone();
         let kv = model.kv_bytes();
         let agent = Agent::new(Box::new(tok), Box::new(model), (self.clock)());
@@ -245,7 +245,7 @@ impl Engine {
     /// Parse the model in the buffer and create the agent.
     pub fn load(&mut self, ctx: usize) -> J {
         self.agent = None;
-        let g = match Gguf::parse(&self.buf, self.buf.len()) {
+        let g = match Gguf::parse(&self.buf, self.buf.len() as u64) {
             Ok(g) => g,
             Err(e) => return err(e),
         };
@@ -257,7 +257,7 @@ impl Engine {
             Ok(m) => m,
             Err(e) => return err(e),
         };
-        self.activate_model(model, tok, self.buf.len())
+        self.activate_model(model, tok, self.buf.len() as u64)
     }
 
     /// Inspect a GGUF header (`bytes` may be a prefix of a file of `file_len` bytes) and report
@@ -270,7 +270,7 @@ impl Engine {
         }
     }
 
-    pub fn inspect(bytes: &[u8], file_len: usize) -> J {
+    pub fn inspect(bytes: &[u8], file_len: u64) -> J {
         let g = match Gguf::parse(bytes, file_len) {
             Ok(g) => g,
             Err(e) => return err(e).set("supported", false),

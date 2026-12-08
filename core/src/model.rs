@@ -193,7 +193,7 @@ pub fn fit_ctx(ctx_req: usize, train_ctx: usize, kv_per_token: u64, budget: u64)
 
 impl Model {
     pub fn load(g: &Gguf, base: *const u8, ctx_req: usize) -> Result<Model, String> {
-        Self::load_with(g, &|_, t| unsafe { base.add(t.offset) }, ctx_req)
+        Self::load_with(g, &|_, t| unsafe { base.add(t.offset as usize) }, ctx_req)
     }
 
     pub fn load_with(

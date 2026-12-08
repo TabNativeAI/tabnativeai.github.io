@@ -105,12 +105,12 @@ fn set_agent_injection() {
 #[test]
 fn inspect_reports_support() {
     let (bytes, _) = tiny_gguf(&Opts { arch: "qwen2", wty: 8, tokenizer: true, ..Default::default() });
-    let r = Engine::inspect(&bytes, bytes.len());
+    let r = Engine::inspect(&bytes, bytes.len() as u64);
     assert_eq!(r.gb("supported"), Some(true), "{}", r.dump());
     assert_eq!(r.gs("arch"), Some("qwen2"));
     assert!(r.gn("params").unwrap() > 0.0);
     let (bytes, _) = tiny_gguf(&Opts { arch: "gemma", ..Default::default() });
-    let r = Engine::inspect(&bytes, bytes.len());
+    let r = Engine::inspect(&bytes, bytes.len() as u64);
     assert_eq!(r.gb("supported"), Some(false));
     assert_eq!(r.get("problems").unwrap().arr().unwrap().len(), 2); // arch + tokenizer
     let r = Engine::inspect(b"junk", 4);
@@ -118,5 +118,5 @@ fn inspect_reports_support() {
     let mut g = crate::testutil::GgufBuilder::new();
     g.tensor("x", &[32], 20, vec![0; 32]);
     let b = g.build();
-    assert!(Engine::inspect(&b, b.len()).get("problems").unwrap().dump().contains("tensor type 20"));
+    assert!(Engine::inspect(&b, b.len() as u64).get("problems").unwrap().dump().contains("tensor type 20"));
 }

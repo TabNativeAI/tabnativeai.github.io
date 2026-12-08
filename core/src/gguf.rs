@@ -48,7 +48,7 @@ impl Meta {
 pub struct TensorInfo {
     pub dims: Vec<u64>,
     pub ty: u32,
-    pub offset: usize, // absolute offset in file
+    pub offset: u64, // absolute offset in file
     pub nbytes: usize,
 }
 
@@ -158,7 +158,7 @@ pub fn type_name(ty: u32) -> &'static str {
 impl Gguf {
     /// Parse header. `bytes` may be just a prefix of the file when only metadata is needed;
     /// tensor bounds are checked against `file_len`.
-    pub fn parse(bytes: &[u8], file_len: usize) -> Result<Gguf, String> {
+    pub fn parse(bytes: &[u8], file_len: u64) -> Result<Gguf, String> {
         let mut r = Rd { b: bytes, p: 0 };
         if r.take(4)? != b"GGUF" {
             return Err("not a GGUF file (bad magic)".into());
@@ -185,14 +185,14 @@ impl Gguf {
                 dims.push(r.u64()?);
             }
             let ty = r.u32()?;
-            let off = r.u64()? as usize;
+            let off = r.u64()?;
             infos.push((name, dims, ty, off));
         }
         let align = meta
             .get("general.alignment")
             .and_then(|m| m.as_u64())
             .unwrap_or(32) as usize;
-        let data_start = (r.p + align - 1) / align * align;
+        let data_start = ((r.p + align - 1) / align * align) as u64;
         let mut tensors = HashMap::new();
         for (name, dims, ty, off) in infos {
             let n: u64 = dims.iter().product();
@@ -201,7 +201,7 @@ impl Gguf {
                 None => 0,
             };
             let offset = data_start + off;
-            if type_block(ty).is_some() && offset + nbytes > file_len {
+            if type_block(ty).is_some() && offset + (nbytes as u64) > file_len {
                 return Err(format!("tensor {name} out of bounds (file truncated?)"));
             }
             tensors.insert(name, TensorInfo { dims, ty, offset, nbytes });

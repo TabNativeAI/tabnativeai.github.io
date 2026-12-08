@@ -24,7 +24,7 @@ fn all_types() -> Vec<u8> {
 #[test]
 fn parses_all_metadata_types() {
     let b = all_types();
-    let g = Gguf::parse(&b, b.len()).unwrap();
+    let g = Gguf::parse(&b, b.len() as u64).unwrap();
     assert_eq!(g.get_u("u8"), Some(7));
     assert_eq!(g.meta["i8"].as_f64(), Some(-3.0));
     assert_eq!(g.get_u("i8"), None);
@@ -47,7 +47,8 @@ fn parses_all_metadata_types() {
     let t = &g.tensors["t"];
     assert_eq!(t.dims, vec![4, 2]);
     assert_eq!(t.nbytes, 32);
-    assert_eq!(&b[t.offset..t.offset + 4], &1.0f32.to_le_bytes());
+    let off = t.offset as usize;
+    assert_eq!(&b[off..off + 4], &1.0f32.to_le_bytes());
 }
 
 #[test]
@@ -56,11 +57,11 @@ fn rejects_bad_files() {
     let mut g = GgufBuilder::new();
     g.version = 1;
     let b = g.build();
-    assert!(Gguf::parse(&b, b.len()).err().unwrap().contains("version"));
+    assert!(Gguf::parse(&b, b.len() as u64).err().unwrap().contains("version"));
     let b = all_types();
-    assert!(Gguf::parse(&b[..40], b.len()).err().unwrap().contains("truncated"));
+    assert!(Gguf::parse(&b[..40], b.len() as u64).err().unwrap().contains("truncated"));
     // tensor beyond declared file length
-    assert!(Gguf::parse(&b, b.len() - 20).err().unwrap().contains("out of bounds"));
+    assert!(Gguf::parse(&b, (b.len() - 20) as u64).err().unwrap().contains("out of bounds"));
     // unknown metadata type
     let mut raw = b"GGUF".to_vec();
     raw.extend_from_slice(&3u32.to_le_bytes());
@@ -69,7 +70,7 @@ fn rejects_bad_files() {
     raw.extend_from_slice(&1u64.to_le_bytes());
     raw.push(b'k');
     raw.extend_from_slice(&99u32.to_le_bytes());
-    assert!(Gguf::parse(&raw, raw.len()).err().unwrap().contains("unknown"));
+    assert!(Gguf::parse(&raw, raw.len() as u64).err().unwrap().contains("unknown"));
 }
 
 #[test]
@@ -77,7 +78,7 @@ fn unsupported_tensor_type_has_zero_size() {
     let mut g = GgufBuilder::new();
     g.tensor("x", &[32], 20, vec![0; 32]); // IQ type, unsupported
     let b = g.build();
-    let p = Gguf::parse(&b, b.len()).unwrap();
+    let p = Gguf::parse(&b, b.len() as u64).unwrap();
     assert_eq!(p.tensors["x"].nbytes, 0);
 }
 

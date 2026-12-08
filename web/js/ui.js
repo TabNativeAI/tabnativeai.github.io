@@ -284,7 +284,7 @@ export class ModelsView {
       list.replaceChildren(
         ...files.map((f) =>
           h('div', { class: 'item' },
-            h('div', { class: 'main' }, h('div', {}, f.file), h('div', { class: 'sub' }, fmtBytes(f.size) + (f.size > MAX_MODEL_BYTES ? ' · too large for WASM' : ''))),
+            h('div', { class: 'main' }, h('div', {}, f.file), h('div', { class: 'sub' }, fmtBytes(f.size) + (f.size > MAX_MODEL_BYTES ? ' · too large' : ''))),
             h('button', {
               class: 'btn small', type: 'button', disabled: f.size > MAX_MODEL_BYTES,
               onclick: () => {

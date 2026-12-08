@@ -20,10 +20,16 @@ export const CATALOG = [
   { file: 'Qwen2.5-7B-Instruct-abliterated-v2.Q2_K.gguf', repo: 'mradermacher/Qwen2.5-7B-Instruct-abliterated-v2-GGUF', size: 3015941120, name: 'Qwen2.5 7B Instruct (Q2)', tags: ['uncensored', 'heavy', 'slow', 'tools'], arch: 'qwen2' },
   { file: 'Meta-Llama-3.1-8B-Instruct-abliterated.Q2_K.gguf', repo: 'mradermacher/Meta-Llama-3.1-8B-Instruct-abliterated-GGUF', size: 3179132096, name: 'Llama 3.1 8B Instruct (Q2)', tags: ['uncensored', 'heavy', 'slow'], arch: 'llama' },
   { file: 'Qwen3-8B-abliterated.Q2_K.gguf', repo: 'mradermacher/Qwen3-8B-abliterated-GGUF', size: 3281732864, name: 'Qwen3 8B (Q2)', tags: ['uncensored', 'heavy', 'slow', 'thinking', 'tools'], arch: 'qwen3' },
+  { file: 'Qwen2.5-7B-Instruct-abliterated-v2.Q4_K_M.gguf', repo: 'mradermacher/Qwen2.5-7B-Instruct-abliterated-v2-GGUF', size: 4683074560, name: 'Qwen2.5 7B Instruct (Q4)', tags: ['uncensored', 'gpu', '16GB+ RAM', 'tools'], arch: 'qwen2' },
+  { file: 'Meta-Llama-3.1-8B-Instruct-abliterated.Q4_K_M.gguf', repo: 'mradermacher/Meta-Llama-3.1-8B-Instruct-abliterated-GGUF', size: 4920734912, name: 'Llama 3.1 8B Instruct (Q4)', tags: ['uncensored', 'gpu', '16GB+ RAM'], arch: 'llama' },
+  { file: 'Qwen3-8B-abliterated.Q4_K_M.gguf', repo: 'mradermacher/Qwen3-8B-abliterated-GGUF', size: 5027783936, name: 'Qwen3 8B (Q4)', tags: ['uncensored', 'gpu', '16GB+ RAM', 'thinking', 'tools'], arch: 'qwen3' },
+  { file: 'WhiteRabbitNeo-2.5-Qwen-2.5-Coder-7B-Q4_K_M.gguf', repo: 'bartowski/WhiteRabbitNeo-2.5-Qwen-2.5-Coder-7B-GGUF', size: 4683072032, name: 'WhiteRabbitNeo 2.5 7B (Cyber)', tags: ['cyber', 'gpu', '16GB+ RAM', 'tools'], arch: 'qwen2' },
   { file: 'smollm2-360m-instruct-q8_0.gguf', repo: 'HuggingFaceTB/SmolLM2-360M-Instruct-GGUF', size: 386404992, name: 'SmolLM2 360M Instruct', tags: ['tiny', 'aligned'], arch: 'llama' },
 ];
 
-export const MAX_MODEL_BYTES = 3.35e9; // 4 GiB wasm32 memory minus room for the (f16) KV cache
+export const MAX_WASM_MODEL_BYTES = 3.35e9; // 4 GiB wasm32 memory minus room for the (f16) KV cache
+export const MAX_GPU_MODEL_BYTES = 8e9; // WebGPU streams weights to GPUBuffer outside wasm32 memory
+export const MAX_MODEL_BYTES = typeof navigator !== 'undefined' && navigator.gpu ? MAX_GPU_MODEL_BYTES : MAX_WASM_MODEL_BYTES;
 
 export const hfUrl = (repo, file) => `${HF}/${repo}/resolve/main/${encodeURIComponent(file).replace(/%2F/g, '/')}`;
 
@@ -111,7 +117,7 @@ export class ModelManager extends EventTarget {
   async download(file) {
     const it = this.items.get(file);
     if (!it?.url) throw new Error('no download URL for ' + file);
-    if (it.size > MAX_MODEL_BYTES) throw new Error(`model too large for in-browser WASM (max ~${(MAX_MODEL_BYTES / 1e9).toFixed(1)} GB)`);
+    if (it.size > MAX_MODEL_BYTES) throw new Error(`model too large (max ~${(MAX_MODEL_BYTES / 1e9).toFixed(1)} GB${navigator.gpu ? ' with WebGPU' : ' for in-browser WASM'})`);
     const { used, quota } = await storage.usage();
     const need = it.size - (it.loaded || 0);
     if (quota && need > quota - used) {

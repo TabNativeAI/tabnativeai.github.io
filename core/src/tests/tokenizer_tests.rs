@@ -7,7 +7,7 @@ fn bpe(pre: &str) -> Tokenizer {
     let mut g = GgufBuilder::new();
     add_bpe_tokenizer(&mut g, pre, &[("h", "e"), ("l", "l"), ("he", "ll"), ("hell", "o"), (" ", "w"), ("o", "r")]);
     let b = g.build();
-    Tokenizer::from_gguf(&Gguf::parse(&b, b.len()).unwrap()).unwrap()
+    Tokenizer::from_gguf(&Gguf::parse(&b, b.len() as u64).unwrap()).unwrap()
 }
 
 fn decode(t: &Tokenizer, ids: &[u32]) -> String {
@@ -91,11 +91,11 @@ fn rejects_unknown_tokenizer() {
     let mut g = GgufBuilder::new();
     g.kv("tokenizer.ggml.model", V::Str("bert".into()));
     let b = g.build();
-    assert!(Tokenizer::from_gguf(&Gguf::parse(&b, b.len()).unwrap()).is_err());
+    assert!(Tokenizer::from_gguf(&Gguf::parse(&b, b.len() as u64).unwrap()).is_err());
     let mut g = GgufBuilder::new();
     g.kv("tokenizer.ggml.model", V::Str("gpt2".into()));
     let b = g.build();
-    assert!(Tokenizer::from_gguf(&Gguf::parse(&b, b.len()).unwrap()).err().unwrap().contains("tokens"));
+    assert!(Tokenizer::from_gguf(&Gguf::parse(&b, b.len() as u64).unwrap()).err().unwrap().contains("tokens"));
 }
 
 fn spm() -> Tokenizer {
@@ -120,7 +120,7 @@ fn spm() -> Tokenizer {
         .kv("tokenizer.ggml.bos_token_id", V::U32(1))
         .kv("tokenizer.ggml.eos_token_id", V::U32(2));
     let b = g.build();
-    Tokenizer::from_gguf(&Gguf::parse(&b, b.len()).unwrap()).unwrap()
+    Tokenizer::from_gguf(&Gguf::parse(&b, b.len() as u64).unwrap()).unwrap()
 }
 
 #[test]

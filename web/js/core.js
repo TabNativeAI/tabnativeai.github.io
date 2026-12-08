@@ -86,7 +86,7 @@ export class Core {
     const p = this.x.tn_alloc(bytes.length) >>> 0;
     this.mem.set(bytes, p);
     try {
-      return this.#out(this.x.tn_inspect(p, bytes.length, fileLen));
+      return this.#out(this.x.tn_inspect(p, bytes.length, BigInt(fileLen)));
     } finally {
       this.x.tn_free(p, bytes.length);
     }
@@ -131,7 +131,7 @@ export class Core {
       const p = this.x.tn_alloc(head.length) >>> 0;
       this.mem.set(head, p);
       try {
-        staged = this.#out(this.x.tn_model_begin(p, head.length, blob.size));
+        staged = this.#out(this.x.tn_model_begin(p, head.length, BigInt(blob.size)));
       } finally {
         this.x.tn_free(p, head.length);
       }
@@ -159,7 +159,7 @@ export class Core {
       const p = this.x.tn_alloc(head.length) >>> 0;
       this.mem.set(head, p);
       try {
-        meta = this.#out(this.x.tn_model_gpu_begin(p, head.length, blob.size));
+        meta = this.#out(this.x.tn_model_gpu_begin(p, head.length, BigInt(blob.size)));
       } finally {
         this.x.tn_free(p, head.length);
       }

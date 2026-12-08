@@ -150,7 +150,7 @@ mod ffi {
     }
 
     #[no_mangle]
-    pub unsafe extern "C" fn tn_model_begin(p: *const u8, n: usize, file_len: usize) -> usize {
+    pub unsafe extern "C" fn tn_model_begin(p: *const u8, n: usize, file_len: u64) -> usize {
         let b = if p.is_null() { &[][..] } else { core::slice::from_raw_parts(p, n) };
         out(eng().begin_model(b, file_len))
     }
@@ -161,7 +161,7 @@ mod ffi {
     }
 
     #[no_mangle]
-    pub unsafe extern "C" fn tn_model_gpu_begin(p: *const u8, n: usize, file_len: usize) -> usize {
+    pub unsafe extern "C" fn tn_model_gpu_begin(p: *const u8, n: usize, file_len: u64) -> usize {
         let b = if p.is_null() { &[][..] } else { core::slice::from_raw_parts(p, n) };
         out(eng().begin_gpu_model(b, file_len))
     }
@@ -184,7 +184,7 @@ mod ffi {
 
     /// Inspect a GGUF header prefix (see `Engine::inspect`).
     #[no_mangle]
-    pub unsafe extern "C" fn tn_inspect(p: *const u8, n: usize, file_len: usize) -> usize {
+    pub unsafe extern "C" fn tn_inspect(p: *const u8, n: usize, file_len: u64) -> usize {
         let b = if p.is_null() { &[][..] } else { core::slice::from_raw_parts(p, n) };
         out(Engine::inspect(b, file_len))
     }

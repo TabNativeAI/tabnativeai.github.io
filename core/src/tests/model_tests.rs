@@ -98,7 +98,7 @@ pub fn tiny_gguf(o: &Opts) -> (Vec<u8>, usize) {
 }
 
 pub fn load(bytes: &[u8], ctx: usize) -> Result<Model, String> {
-    let g = Gguf::parse(bytes, bytes.len())?;
+    let g = Gguf::parse(bytes, bytes.len() as u64)?;
     Model::load(&g, bytes.as_ptr(), ctx)
 }
 
@@ -111,7 +111,8 @@ fn mat_f32(g: &Gguf, b: &[u8], name: &str) -> (Vec<f32>, usize, usize) {
     let mut out = vec![0f32; cols * rows];
     let rb = t.nbytes / rows;
     for r in 0..rows {
-        dequant_row(t.ty, &b[t.offset + r * rb..t.offset + (r + 1) * rb], &mut out[r * cols..(r + 1) * cols]);
+        let off = t.offset as usize;
+        dequant_row(t.ty, &b[off + r * rb..off + (r + 1) * rb], &mut out[r * cols..(r + 1) * cols]);
     }
     (out, cols, rows)
 }
@@ -127,7 +128,7 @@ fn rms(x: &[f32], w: &[f32]) -> Vec<f32> {
 }
 
 fn reference_logits(bytes: &[u8], toks: &[u32], neox: bool) -> Vec<f32> {
-    let g = Gguf::parse(bytes, bytes.len()).unwrap();
+    let g = Gguf::parse(bytes, bytes.len() as u64).unwrap();
     let get = |n: &str| g.tensors.get(n).map(|_| mat_f32(&g, bytes, n).0);
     let emb = mat_f32(&g, bytes, "token_embd.weight");
     let out = if g.tensors.contains_key("output.weight") { mat_f32(&g, bytes, "output.weight") } else { emb.clone() };

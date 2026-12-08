@@ -137,6 +137,11 @@ impl From<u32> for J {
         J::Num(v as f64)
     }
 }
+impl From<u64> for J {
+    fn from(v: u64) -> J {
+        J::Num(v as f64)
+    }
+}
 impl From<bool> for J {
     fn from(v: bool) -> J {
         J::Bool(v)
