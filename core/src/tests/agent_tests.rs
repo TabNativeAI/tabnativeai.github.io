@@ -353,3 +353,52 @@ fn special_tool_tags_and_exact_replay() {
     let fw = log.forwards.borrow();
     assert!(fw.iter().any(|(_, t)| t.contains(&tr)));
 }
+
+#[test]
+fn repeated_identical_tool_calls_are_nudged_blocked_and_stopped() {
+    let call = r#"<tool_call>{"name":"calculator","arguments":{"expression":"1+1"}}</tool_call>"#;
+    let (mut a, _) = agent(&[call, call, call, call]);
+    a.configure(&tools_cfg("auto"));
+    a.user("loop");
+
+    // 1st call: executes normally
+    let (evs, _) = run(&mut a);
+    let id1 = last_ev(&evs).get("calls").unwrap().arr().unwrap()[0].gn("id").unwrap();
+    assert!(last_ev(&evs).get("calls").unwrap().arr().unwrap()[0].gs("blocked").is_none());
+    a.tool_result(&J::obj().set("id", id1).set("result", "2"));
+
+    // 2nd identical call: executes, but tool message includes a nudge note
+    let (evs, _) = run(&mut a);
+    let id2 = last_ev(&evs).get("calls").unwrap().arr().unwrap()[0].gn("id").unwrap();
+    a.tool_result(&J::obj().set("id", id2).set("result", "2"));
+    assert!(a.msgs.last().unwrap().content.contains("Do not repeat it"));
+
+    // 3rd identical call: blocked immediately, model gets one more chance to answer
+    let (evs, _) = run(&mut a);
+    let tc = last_ev(&evs);
+    assert_eq!(tc.gs("ev"), Some("tool_calls"));
+    assert!(tc.get("calls").unwrap().arr().unwrap()[0].gs("blocked").is_some());
+
+    // 4th identical call: model ignored block, loop_detected stops the agent
+    let (evs, _) = run(&mut a);
+    let done = last_ev(&evs);
+    assert_eq!(done.gs("ev"), Some("done"));
+    assert_eq!(done.gs("reason"), Some("loop_detected"));
+}
+
+#[test]
+fn repeated_calls_with_changing_results_are_allowed() {
+    let call = r#"<tool_call>{"name":"calculator","arguments":{"expression":"tick"}}</tool_call>"#;
+    let (mut a, _) = agent(&[call, call, call, &format!("done{END}")]);
+    a.configure(&tools_cfg("auto"));
+    a.user("poll");
+    for res in ["1", "2", "3"] {
+        let (evs, _) = run(&mut a);
+        let c = &last_ev(&evs).get("calls").unwrap().arr().unwrap()[0];
+        assert!(c.gs("blocked").is_none(), "changing results should not be blocked");
+        a.tool_result(&J::obj().set("id", c.gn("id").unwrap()).set("result", res));
+    }
+    let (evs, text) = run(&mut a);
+    assert_eq!(last_ev(&evs).gs("reason"), Some("stop"));
+    assert_eq!(text, "done");
+}

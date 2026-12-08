@@ -99,6 +99,8 @@ pub struct Agent {
     steps: usize,
     next_id: u32,
     pending: Vec<Call>,
+    recent_calls: Vec<(String, String, String)>, // (name, args_json, result) for current user turn
+    repeat_blocks: usize,
     stop_ids: Vec<u32>,
     gen_prefix: String,
     gen_t0: f64,
@@ -132,6 +134,8 @@ impl Agent {
             steps: 0,
             next_id: 1,
             pending: Vec::new(),
+            recent_calls: Vec::new(),
+            repeat_blocks: 0,
             stop_ids,
             gen_prefix: String::new(),
             gen_t0: 0.0,
@@ -216,7 +220,7 @@ impl Agent {
                 s.push('\n');
                 s.push_str(&J::obj().set("type", "function").set("function", f).dump());
             }
-            s.push_str("\n</tools>\n\nFor each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": <function-name>, \"arguments\": <args-json-object>}\n</tool_call>");
+            s.push_str("\n</tools>\n\nFor each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": <function-name>, \"arguments\": <args-json-object>}\n</tool_call>\n\nOnly call a tool when needed. Never repeat a tool call with identical arguments if you already have its result. Once you have enough information, reply directly to the user.");
         }
         s
     }
@@ -275,6 +279,8 @@ impl Agent {
         }
         self.msgs.push(Msg::new(Role::User, text));
         self.steps = 0;
+        self.recent_calls.clear();
+        self.repeat_blocks = 0;
         self.begin_prefill();
         J::obj().set("ev", "started")
     }
@@ -594,11 +600,22 @@ impl Agent {
         }
         let mut out = Vec::new();
         let mut auto_errors = 0;
+        let mut step_repeat_blocks = 0;
+        let total_calls = calls.len();
         for (name, args) in calls {
             let id = self.next_id;
             self.next_id += 1;
             let mode = self.tool(&name).map(|t| t.mode);
             let mut e = J::obj().set("id", id).set("name", name.as_str()).set("args", args.clone());
+            let args_dump = args.dump();
+            let same_results: Vec<&str> = self
+                .recent_calls
+                .iter()
+                .filter(|(n, a, _)| n == &name && a == &args_dump)
+                .map(|(_, _, r)| r.as_str())
+                .collect();
+            let is_stuck_repeat = same_results.len() >= 2
+                && same_results[same_results.len() - 1] == same_results[same_results.len() - 2];
             match mode {
                 None | Some(Mode::Off) => {
                     let msg = if mode.is_none() {
@@ -611,12 +628,32 @@ impl Agent {
                     e = e.set("blocked", msg);
                     auto_errors += 1;
                 }
+                Some(_) if is_stuck_repeat => {
+                    let msg = format!(
+                        "Blocked: '{name}' was already called with identical arguments and returned the same result. Stop calling '{name}' and answer the user with what you already have."
+                    );
+                    self.push_tool_msg(&name, &msg);
+                    e = e.set("blocked", msg);
+                    auto_errors += 1;
+                    step_repeat_blocks += 1;
+                }
                 Some(m) => {
                     e = e.set("needs_approval", m == Mode::Ask);
                     self.pending.push(Call { id, name: name.clone(), args });
                 }
             }
             out.push(e);
+        }
+        if step_repeat_blocks > 0 && step_repeat_blocks == total_calls {
+            self.repeat_blocks += 1;
+            if self.repeat_blocks >= 2 {
+                return J::obj()
+                    .set("ev", "done")
+                    .set("reason", "loop_detected")
+                    .set("stats", self.stats.clone());
+            }
+        } else {
+            self.repeat_blocks = 0;
         }
         if self.pending.is_empty() && auto_errors > 0 {
             self.begin_prefill();
@@ -658,7 +695,19 @@ impl Agent {
             None => String::new(),
         };
         let content = if ok { text } else { format!("Error: {text}") };
-        self.push_tool_msg(&call.name, &content);
+        let args_dump = call.args.dump();
+        let repeated_same = self
+            .recent_calls
+            .iter()
+            .rev()
+            .any(|(n, a, r)| n == &call.name && a == &args_dump && r == &content);
+        self.recent_calls.push((call.name.clone(), args_dump, content.clone()));
+        let msg = if repeated_same {
+            format!("{content}\n[Note: this returned the same result as your previous identical call. Do not repeat it; use what you have or answer the user.]")
+        } else {
+            content
+        };
+        self.push_tool_msg(&call.name, &msg);
         if self.pending.is_empty() && matches!(self.state, State::WaitTools) {
             self.begin_prefill();
             return J::obj().set("ev", "resumed");
@@ -700,6 +749,8 @@ impl Agent {
     pub fn reset(&mut self) {
         self.msgs.clear();
         self.pending.clear();
+        self.recent_calls.clear();
+        self.repeat_blocks = 0;
         self.state = State::Idle;
         self.steps = 0;
     }
