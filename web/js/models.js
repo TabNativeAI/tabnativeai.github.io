@@ -9,22 +9,11 @@ const HF = 'https://huggingface.co';
 // "heavy" models are smarter but several times slower; they need ~2–3.3 GB of browser storage.
 export const CATALOG = [
   { file: 'Qwen2.5-0.5B-Instruct-abliterated.Q8_0.gguf', repo: 'mradermacher/Qwen2.5-0.5B-Instruct-abliterated-GGUF', size: 531068800, name: 'Qwen2.5 0.5B Instruct', tags: ['uncensored', 'fast', 'tools'], arch: 'qwen2', rec: true },
-  { file: 'Qwen2.5-0.5B-Instruct-abliterated.Q4_K_M.gguf', repo: 'mradermacher/Qwen2.5-0.5B-Instruct-abliterated-GGUF', size: 397808512, name: 'Qwen2.5 0.5B Instruct (Q4)', tags: ['uncensored', 'smallest'], arch: 'qwen2' },
-  { file: 'Huihui-Qwen3-0.6B-abliterated-v2.Q8_0.gguf', repo: 'mradermacher/Huihui-Qwen3-0.6B-abliterated-v2-GGUF', size: 639443552, name: 'Qwen3 0.6B', tags: ['uncensored', 'thinking', 'tools'], arch: 'qwen3' },
-  { file: 'Llama-3.2-1B-Instruct-abliterated.Q4_K_M.gguf', repo: 'mradermacher/Llama-3.2-1B-Instruct-abliterated-GGUF', size: 955445792, name: 'Llama 3.2 1B Instruct', tags: ['uncensored'], arch: 'llama' },
-  { file: 'Qwen2.5-1.5B-Instruct-abliterated.Q4_K_M.gguf', repo: 'mradermacher/Qwen2.5-1.5B-Instruct-abliterated-GGUF', size: 986049088, name: 'Qwen2.5 1.5B Instruct', tags: ['uncensored', 'best agent', 'tools'], arch: 'qwen2' },
   { file: 'mlabonne_Qwen3-1.7B-abliterated-Q4_K_M.gguf', repo: 'bartowski/mlabonne_Qwen3-1.7B-abliterated-GGUF', size: 1107408832, name: 'Qwen3 1.7B', tags: ['uncensored', 'thinking', 'tools'], arch: 'qwen3' },
-  { file: 'Qwen2.5-3B-Instruct-abliterated.Q4_K_M.gguf', repo: 'mradermacher/Qwen2.5-3B-Instruct-abliterated-GGUF', size: 1929903520, name: 'Qwen2.5 3B Instruct', tags: ['uncensored', 'heavy', 'tools'], arch: 'qwen2' },
-  { file: 'Llama-3.2-3B-Instruct-abliterated.Q4_K_M.gguf', repo: 'mradermacher/Llama-3.2-3B-Instruct-abliterated-GGUF', size: 2241004512, name: 'Llama 3.2 3B Instruct', tags: ['uncensored', 'heavy'], arch: 'llama' },
   { file: 'Huihui-Qwen3-4B-abliterated-v2.Q4_K_M.gguf', repo: 'mradermacher/Huihui-Qwen3-4B-abliterated-v2-GGUF', size: 2497277120, name: 'Qwen3 4B', tags: ['uncensored', 'heavy', 'thinking', 'tools'], arch: 'qwen3' },
-  { file: 'Qwen2.5-7B-Instruct-abliterated-v2.Q2_K.gguf', repo: 'mradermacher/Qwen2.5-7B-Instruct-abliterated-v2-GGUF', size: 3015941120, name: 'Qwen2.5 7B Instruct (Q2)', tags: ['uncensored', 'heavy', 'slow', 'tools'], arch: 'qwen2' },
-  { file: 'Meta-Llama-3.1-8B-Instruct-abliterated.Q2_K.gguf', repo: 'mradermacher/Meta-Llama-3.1-8B-Instruct-abliterated-GGUF', size: 3179132096, name: 'Llama 3.1 8B Instruct (Q2)', tags: ['uncensored', 'heavy', 'slow'], arch: 'llama' },
-  { file: 'Qwen3-8B-abliterated.Q2_K.gguf', repo: 'mradermacher/Qwen3-8B-abliterated-GGUF', size: 3281732864, name: 'Qwen3 8B (Q2)', tags: ['uncensored', 'heavy', 'slow', 'thinking', 'tools'], arch: 'qwen3' },
-  { file: 'Qwen2.5-7B-Instruct-abliterated-v2.Q4_K_M.gguf', repo: 'mradermacher/Qwen2.5-7B-Instruct-abliterated-v2-GGUF', size: 4683074560, name: 'Qwen2.5 7B Instruct (Q4)', tags: ['uncensored', 'gpu', '16GB+ RAM', 'tools'], arch: 'qwen2' },
-  { file: 'Meta-Llama-3.1-8B-Instruct-abliterated.Q4_K_M.gguf', repo: 'mradermacher/Meta-Llama-3.1-8B-Instruct-abliterated-GGUF', size: 4920734912, name: 'Llama 3.1 8B Instruct (Q4)', tags: ['uncensored', 'gpu', '16GB+ RAM'], arch: 'llama' },
-  { file: 'Qwen3-8B-abliterated.Q4_K_M.gguf', repo: 'mradermacher/Qwen3-8B-abliterated-GGUF', size: 5027783936, name: 'Qwen3 8B (Q4)', tags: ['uncensored', 'gpu', '16GB+ RAM', 'thinking', 'tools'], arch: 'qwen3' },
+  { file: 'qwen3-4b-thinking-2507.Q4_K_M.gguf', repo: 'aab20abdullah/qwen_OSINT', size: 2497280256, name: 'Qwen3 4B OSINT', tags: ['osint', 'heavy', 'thinking', 'tools'], arch: 'qwen3' },
   { file: 'WhiteRabbitNeo-2.5-Qwen-2.5-Coder-7B-Q4_K_M.gguf', repo: 'bartowski/WhiteRabbitNeo-2.5-Qwen-2.5-Coder-7B-GGUF', size: 4683072032, name: 'WhiteRabbitNeo 2.5 7B (Cyber)', tags: ['cyber', 'gpu', '16GB+ RAM', 'tools'], arch: 'qwen2' },
-  { file: 'smollm2-360m-instruct-q8_0.gguf', repo: 'HuggingFaceTB/SmolLM2-360M-Instruct-GGUF', size: 386404992, name: 'SmolLM2 360M Instruct', tags: ['tiny', 'aligned'], arch: 'llama' },
+  { file: 'Qwen3-8B-abliterated.Q4_K_M.gguf', repo: 'mradermacher/Qwen3-8B-abliterated-GGUF', size: 5027783936, name: 'Qwen3 8B (Q4)', tags: ['uncensored', 'gpu', '16GB+ RAM', 'thinking', 'tools'], arch: 'qwen3' },
 ];
 
 export const MAX_WASM_MODEL_BYTES = 3.35e9; // 4 GiB wasm32 memory minus room for the (f16) KV cache
