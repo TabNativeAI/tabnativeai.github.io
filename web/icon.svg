@@ -16,59 +16,59 @@
   <rect width="512" height="512" rx="112" fill="#1c1917"/>
 
   <!-- Browser Tab Frame -->
-  <path d="M 122 126
-           H 208
-           C 218 126, 223 131, 228 140
-           L 237 156
-           C 241 162, 246 165, 254 165
-           H 390
-           C 406 165, 416 175, 416 191
-           V 382
-           C 416 398, 406 408, 390 408
-           H 122
-           C 106 408, 96 398, 96 382
-           V 152
-           C 96 136, 106 126, 122 126 Z"
-        fill="none" stroke="#fafaf9" stroke-width="16" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M 78 70
+           H 192
+           C 205 70, 212 77, 219 88
+           L 231 110
+           C 236 118, 243 122, 254 122
+           H 434
+           C 454 122, 468 136, 468 156
+           V 408
+           C 468 428, 454 442, 434 442
+           H 78
+           C 58 442, 44 428, 44 408
+           V 104
+           C 44 84, 58 70, 78 70 Z"
+        fill="none" stroke="#fafaf9" stroke-width="18" stroke-linejoin="round" stroke-linecap="round"/>
 
   <!-- Browser Tab Address Bar Divider -->
-  <line x1="96" y1="194" x2="416" y2="194" stroke="#fafaf9" stroke-width="14"/>
+  <line x1="44" y1="160" x2="468" y2="160" stroke="#fafaf9" stroke-width="16"/>
 
   <!-- Subtle Amber Glow Behind Chip Core -->
-  <circle cx="256" cy="301" r="88" fill="url(#amberGlow)"/>
+  <circle cx="256" cy="301" r="116" fill="url(#amberGlow)"/>
 
   <!-- WASM Chip Pins (Top) -->
-  <line x1="228" y1="215" x2="228" y2="235" stroke="#fafaf9" stroke-width="11" stroke-linecap="round"/>
-  <line x1="256" y1="215" x2="256" y2="235" stroke="#fafaf9" stroke-width="11" stroke-linecap="round"/>
-  <line x1="284" y1="215" x2="284" y2="235" stroke="#fafaf9" stroke-width="11" stroke-linecap="round"/>
+  <line x1="219" y1="186" x2="219" y2="213" stroke="#fafaf9" stroke-width="14" stroke-linecap="round"/>
+  <line x1="256" y1="186" x2="256" y2="213" stroke="#fafaf9" stroke-width="14" stroke-linecap="round"/>
+  <line x1="293" y1="186" x2="293" y2="213" stroke="#fafaf9" stroke-width="14" stroke-linecap="round"/>
 
   <!-- WASM Chip Pins (Bottom) -->
-  <line x1="228" y1="367" x2="228" y2="387" stroke="#fafaf9" stroke-width="11" stroke-linecap="round"/>
-  <line x1="256" y1="367" x2="256" y2="387" stroke="#fafaf9" stroke-width="11" stroke-linecap="round"/>
-  <line x1="284" y1="367" x2="284" y2="387" stroke="#fafaf9" stroke-width="11" stroke-linecap="round"/>
+  <line x1="219" y1="389" x2="219" y2="416" stroke="#fafaf9" stroke-width="14" stroke-linecap="round"/>
+  <line x1="256" y1="389" x2="256" y2="416" stroke="#fafaf9" stroke-width="14" stroke-linecap="round"/>
+  <line x1="293" y1="389" x2="293" y2="416" stroke="#fafaf9" stroke-width="14" stroke-linecap="round"/>
 
   <!-- WASM Chip Pins (Left) -->
-  <line x1="170" y1="273" x2="190" y2="273" stroke="#fafaf9" stroke-width="11" stroke-linecap="round"/>
-  <line x1="170" y1="301" x2="190" y2="301" stroke="#fafaf9" stroke-width="11" stroke-linecap="round"/>
-  <line x1="170" y1="329" x2="190" y2="329" stroke="#fafaf9" stroke-width="11" stroke-linecap="round"/>
+  <line x1="141" y1="264" x2="168" y2="264" stroke="#fafaf9" stroke-width="14" stroke-linecap="round"/>
+  <line x1="141" y1="301" x2="168" y2="301" stroke="#fafaf9" stroke-width="14" stroke-linecap="round"/>
+  <line x1="141" y1="338" x2="168" y2="338" stroke="#fafaf9" stroke-width="14" stroke-linecap="round"/>
 
   <!-- WASM Chip Pins (Right) -->
-  <line x1="322" y1="273" x2="342" y2="273" stroke="#fafaf9" stroke-width="11" stroke-linecap="round"/>
-  <line x1="322" y1="301" x2="342" y2="301" stroke="#fafaf9" stroke-width="11" stroke-linecap="round"/>
-  <line x1="322" y1="329" x2="342" y2="329" stroke="#fafaf9" stroke-width="11" stroke-linecap="round"/>
+  <line x1="344" y1="264" x2="371" y2="264" stroke="#fafaf9" stroke-width="14" stroke-linecap="round"/>
+  <line x1="344" y1="301" x2="371" y2="301" stroke="#fafaf9" stroke-width="14" stroke-linecap="round"/>
+  <line x1="344" y1="338" x2="371" y2="338" stroke="#fafaf9" stroke-width="14" stroke-linecap="round"/>
 
   <!-- WASM Chip Outer Frame -->
-  <rect x="194" y="239" width="124" height="124" rx="16" fill="#1c1917" stroke="#fafaf9" stroke-width="13"/>
+  <rect x="174" y="219" width="164" height="164" rx="20" fill="#1c1917" stroke="#fafaf9" stroke-width="16"/>
 
   <!-- Inner Amber Chip Cube -->
-  <rect x="215" y="260" width="82" height="82" rx="12" fill="url(#amberCore)"/>
+  <rect x="202" y="247" width="108" height="108" rx="16" fill="url(#amberCore)"/>
 
   <!-- "AI" Monogram Inside Chip Cube -->
-  <g fill="none" stroke="#1c1917" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+  <g fill="none" stroke="#1c1917" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">
     <!-- A -->
-    <path d="M 234 316 L 245 286 L 256 316"/>
-    <line x1="238" y1="307" x2="252" y2="307"/>
+    <path d="M 227 321 L 241.5 281 L 256 321"/>
+    <line x1="232" y1="309" x2="251" y2="309"/>
     <!-- I -->
-    <line x1="274" y1="286" x2="274" y2="316"/>
+    <line x1="280" y1="281" x2="280" y2="321"/>
   </g>
 </svg>
