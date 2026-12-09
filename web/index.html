@@ -61,6 +61,11 @@
   <section id="view-models" class="view">
     <div class="toolbar">
       <span id="storage" class="muted"></span><span class="spacer"></span>
+      <select id="modelFilter">
+        <option value="webllm" selected>WebLLM</option>
+        <option value="gguf">GGUF (built-in)</option>
+        <option value="all">All models</option>
+      </select>
       <button id="openDisk" class="btn" title="Run a .gguf file from disk without copying it">Open from disk</button>
       <button id="importDisk" class="btn" title="Copy a .gguf file from disk into the browser library">Import</button>
       <input id="filePick" type="file" accept=".gguf" hidden>

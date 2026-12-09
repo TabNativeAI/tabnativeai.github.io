@@ -82,6 +82,7 @@ export class AgentController extends EventTarget {
 
   /** source: {name} (library) or {file} (File from disk). */
   async load(source, ctx) {
+    if (this.state === 'loading') throw new Error('another model is already loading');
     if (['thinking', 'acting', 'awaiting'].includes(this.state)) this.kill();
     this.#set('loading');
     this.lastSource = source;

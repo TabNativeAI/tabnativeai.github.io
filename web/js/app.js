@@ -116,10 +116,15 @@ const models = new ModelManager({
 // ---------------- actions ----------------
 
 async function loadModel(source) {
+  if (agent.state === 'loading') return;
+  const entry = source.name ? models.get(source.name) : null;
+  const src = entry?.webllm && !source.webllm
+    ? { ...source, webllm: true, repo: entry.repo, libModelId: entry.libModelId, size: entry.size }
+    : source;
   show('chat');
   try {
-    const info = await agent.load(source, prefs.settings.ctx);
-    if (source.name) prefs.set({ last_model: source.name });
+    const info = await agent.load(src, prefs.settings.ctx);
+    if (src.name) prefs.set({ last_model: src.name });
     $('#activity').hidden = true;
     toast(`Loaded ${info.name} · ${info.arch} · ctx ${info.ctx}${info.backend ? ' · ' + info.backend : ''}`);
   } catch (e) {
@@ -151,14 +156,17 @@ async function send(text) {
 function show(view) {
   document.querySelectorAll('nav button').forEach((b) => b.classList.toggle('on', b.dataset.view === view));
   document.querySelectorAll('.view').forEach((v) => v.classList.toggle('on', v.id === 'view-' + view));
-  if (view === 'models') storage.usage().then((u) => modelsView.storage(u));
+  if (view === 'models') {
+    modelsView.render();
+    storage.usage().then((u) => modelsView.storage(u));
+  }
 }
 
 // ---------------- views ----------------
 
 const chat = new ChatView({ agent, attachments, onSend: send });
 const modelsView = new ModelsView({
-  models, agent,
+  models, agent, prefs,
   onLoad: loadModel,
   onOpenDisk: (f) => loadModel({ file: f }),
   onImport: async (f) => {
@@ -244,6 +252,15 @@ agent.addEventListener('state', () => { renderState(); renderCtx(); });
 
 // live activity strip (transparency)
 const act = $('#activity');
+agent.addEventListener('load', (e) => {
+  const { loaded, total } = e.detail;
+  if (total > 0 && loaded < total) {
+    act.hidden = false;
+    act.textContent = `Loading model… ${Math.floor((loaded / total) * 100)}% (${fmtBytes(loaded)} / ${fmtBytes(total)})`;
+  } else {
+    act.hidden = true;
+  }
+});
 agent.addEventListener('engine', (e) => {
   const ev = e.detail;
   if (ev.ev === 'prefill') {
@@ -281,7 +298,10 @@ models.addEventListener('change', () => storage.usage().then((u) => modelsView.s
 models.addEventListener('downloaded', (e) => {
   toast('Downloaded ' + e.detail);
   storage.usage().then((u) => modelsView.storage(u));
-  if (!agent.model && agent.state === 'nomodel') loadModel({ name: e.detail });
+  if (!agent.model && agent.state === 'nomodel') {
+    const dm = models.get(e.detail);
+    loadModel(dm?.webllm ? { name: e.detail, webllm: true, repo: dm.repo, libModelId: dm.libModelId, size: dm.size } : { name: e.detail });
+  }
 });
 
 // ---------------- boot ----------------
@@ -298,8 +318,10 @@ models.addEventListener('downloaded', (e) => {
   await models.refresh(prefs.settings.auto_resume);
   modelsView.render();
   const last = prefs.settings.last_model;
-  if (prefs.settings.auto_load && last && models.get(last)?.status === 'ready') loadModel({ name: last });
-  else if (!models.list().some((m) => m.status === 'ready')) show(models.list().some((m) => m.status !== 'remote') ? 'models' : 'chat');
+  const lastM = last ? models.get(last) : null;
+  if (prefs.settings.auto_load && lastM && (lastM.status === 'ready' || lastM.webllm)) {
+    loadModel(lastM.webllm ? { name: last, webllm: true, repo: lastM.repo, libModelId: lastM.libModelId, size: lastM.size } : { name: last });
+  } else if (!models.list().some((m) => m.status === 'ready')) show(models.list().some((m) => m.status !== 'remote' && m.status !== 'webllm') ? 'models' : 'chat');
 $('#ctxPick').onchange = (e) => {
   const ctx = Number(e.target.value);
   prefs.set({ ctx });

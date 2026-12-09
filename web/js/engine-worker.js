@@ -4,9 +4,11 @@
 import { instantiateCore } from './core.js';
 import { GpuRunner } from './gpu.js';
 import { openModelFile } from './storage.js';
+import { WebllmBackend } from './webllm-backend.js';
 
 let core = null;
 let gpu = null;
+let webllm = null;
 let wasmUrl = null;
 let running = false;
 let stopReq = false;
@@ -66,6 +68,20 @@ self.onmessage = async ({ data: m }) => {
         post({ type: 'ready', id: m.id });
         break;
       case 'load': {
+        if (m.webllm || m.name?.startsWith('webllm:')) {
+          gpu?.destroy();
+          gpu = null;
+          core?.unload();
+          await webllm?.unload();
+          webllm = new WebllmBackend((ev) => post({ type: 'event', ev }));
+          const onProg = (l, t) => post({ type: 'load-progress', loaded: l, total: t });
+          const repo = m.repo || m.name.slice(7);
+          const info = await webllm.load(repo, m.ctx, onProg, m.size || 0, m.libModelId || null);
+          post({ type: 'loaded', id: m.id, info, name: m.name });
+          break;
+        }
+        await webllm?.unload();
+        webllm = null;
         const blob = m.file ?? (await openModelFile(m.name));
         // fresh instance: wasm memory never shrinks, so a previous model would leave a hole
         // that a bigger model plus its KV cache may not fit around
@@ -105,6 +121,8 @@ self.onmessage = async ({ data: m }) => {
         break;
       }
       case 'unload':
+        await webllm?.unload();
+        webllm = null;
         gpu?.destroy();
         gpu = null;
         core?.unload();
@@ -115,10 +133,15 @@ self.onmessage = async ({ data: m }) => {
         post({ type: 'reply', id: m.id, result: core.inspect(new Uint8Array(m.bytes), m.fileLen) });
         break;
       case 'stop':
-        if (running) stopReq = true;
+        if (webllm) post({ type: 'event', ev: webllm.cmd('stop') });
+        else if (running) stopReq = true;
         else post({ type: 'event', ev: core.cmd('stop') });
         break;
       case 'cmd': {
+        if (webllm && !['selftest', 'native', 'inspect'].includes(m.cmd)) {
+          post({ type: 'reply', id: m.id, result: webllm.cmd(m.cmd, m.arg) });
+          break;
+        }
         const r = core.cmd(m.cmd, m.arg);
         post({ type: 'reply', id: m.id, result: r });
         if (r && (r.ev === 'started' || r.ev === 'resumed')) loop();

@@ -1,6 +1,7 @@
 // Resumable downloader. Writes straight to OPFS with sync access handles (durable across
 // tab reloads/crashes), continues with HTTP Range requests, retries with backoff.
 import { modelsDir } from './storage.js';
+import { getWebllm, prepareWebllmConfig } from './webllm-backend.js';
 
 const jobs = new Map(); // file -> AbortController
 const post = (m) => self.postMessage(m);
@@ -13,6 +14,7 @@ const HEADER_BYTES = 16 << 20;
 
 self.onmessage = ({ data: m }) => {
   if (m.type === 'start' && !jobs.has(m.file)) run(m);
+  if (m.type === 'start-webllm' && !jobs.has(m.file)) runWebllm(m);
   if (m.type === 'pause') jobs.get(m.file)?.abort();
 };
 
@@ -110,6 +112,37 @@ async function run({ file, url, total, inspected }) {
     try {
       h?.close();
     } catch {}
+    jobs.delete(file);
+  }
+}
+
+async function runWebllm({ file, modelId, libModelId, total }) {
+  const ctrl = new AbortController();
+  jobs.set(file, ctrl);
+  let loaded = 0;
+  try {
+    const { CreateMLCEngine } = await getWebllm();
+    const appConfig = await prepareWebllmConfig(modelId, libModelId);
+    const engine = await CreateMLCEngine(modelId, {
+      appConfig,
+      initProgressCallback: (r) => {
+        if (total <= 0) return;
+        let frac = typeof r.progress === 'number' ? r.progress : 0;
+        if (frac === 0 && typeof r.text === 'string') {
+          const m = r.text.match(/\[(\d+)\/(\d+)\]/);
+          if (m && +m[2] > 0) frac = +m[1] / +m[2];
+        }
+        loaded = Math.round(frac * total);
+        post({ type: 'progress', file, loaded, total });
+      },
+      logLevel: 'ERROR',
+    });
+    await engine.unload();
+    post({ type: 'done', file, total });
+  } catch (e) {
+    if (ctrl.signal.aborted) post({ type: 'paused', file, loaded });
+    else post({ type: 'error', file, message: String(e?.message || e) });
+  } finally {
     jobs.delete(file);
   }
 }

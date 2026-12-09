@@ -189,14 +189,15 @@ export class ChatView {
 // ---------------------------------------------------------------------------------------
 
 export class ModelsView {
-  constructor({ models, agent, onLoad, onOpenDisk, onImport }) {
-    Object.assign(this, { models, agent, onLoad });
+  constructor({ models, agent, prefs, onLoad, onOpenDisk, onImport }) {
+    Object.assign(this, { models, agent, prefs, onLoad });
     this.list = $('#modelList');
     models.addEventListener('change', () => this.render());
     agent.addEventListener('state', () => this.render());
     agent.addEventListener('load', (e) => this.progress(e.detail.loaded, e.detail.total, 'Loading into memory'));
     $('#openDisk').onclick = () => this.#pick(onOpenDisk);
     $('#importDisk').onclick = () => this.#pick(onImport);
+    $('#modelFilter').onchange = () => this.render();
     $('#hfForm').addEventListener('submit', (e) => {
       e.preventDefault();
       this.search($('#hfQuery').value.trim());
@@ -220,7 +221,10 @@ export class ModelsView {
   render() {
     const active = this.agent.model?.name;
     const busy = this.agent.state === 'loading';
-    const items = this.models.list().sort((a, b) => (b.status === 'ready') - (a.status === 'ready') || (b.rec ? 1 : 0) - (a.rec ? 1 : 0) || (a.size || 0) - (b.size || 0));
+    const filter = $('#modelFilter')?.value || 'all';
+    const items = this.models.list()
+      .filter((m) => filter === 'all' || (filter === 'webllm' ? !!m.webllm : !m.webllm))
+      .sort((a, b) => (b.status === 'ready') - (a.status === 'ready') || (b.rec ? 1 : 0) - (a.rec ? 1 : 0) || (a.size || 0) - (b.size || 0));
     this.list.replaceChildren(
       ...items.map((m) => {
         const pct = m.size ? Math.floor(((m.loaded || 0) / m.size) * 100) : 0;
@@ -228,15 +232,15 @@ export class ModelsView {
         const B = (label, fn, extra = {}) => h('button', { class: 'btn small', type: 'button', onclick: fn, ...extra }, label);
         if (m.status === 'ready') {
           if (active === m.file) acts.push(B('Unload', () => this.agent.unload()));
-          else acts.push(B('Load', () => this.onLoad({ name: m.file }), { class: 'btn small primary', disabled: busy }));
-          acts.push(B('Save to disk', () => this.models.saveToDisk(m.file).then((n) => toast('Saved ' + n)).catch((e) => e.name !== 'AbortError' && toast(e.message))));
+          else acts.push(B('Load', () => this.onLoad(m.webllm ? { name: m.file, webllm: true, repo: m.repo, libModelId: m.libModelId, size: m.size } : { name: m.file }), { class: 'btn small primary', disabled: busy }));
+          if (!m.webllm) acts.push(B('Save to disk', () => this.models.saveToDisk(m.file).then((n) => toast('Saved ' + n)).catch((e) => e.name !== 'AbortError' && toast(e.message))));
           acts.push(B('Delete', () => confirm(`Delete ${m.file} from the browser library?`) && this.models.remove(m.file)));
         } else if (m.status === 'downloading' || m.status === 'retrying') {
           acts.push(B('Pause', () => this.models.pause(m.file)));
         } else if (m.status === 'paused' || m.status === 'error') {
-          if (m.url) acts.push(B('Resume', () => this.#dl(m.file), { class: 'btn small primary' }));
+          if (m.url || m.webllm) acts.push(B('Resume', () => this.#dl(m.file), { class: 'btn small primary' }));
           acts.push(B('Delete', () => this.models.remove(m.file)));
-        } else if (m.status === 'remote') {
+        } else if (m.status === 'webllm' || m.status === 'remote') {
           acts.push(B('Download', () => this.#dl(m.file), { class: 'btn small primary' }));
         }
         const tags = (m.tags || []).map((t) => h('span', { class: 'tag ' + t }, t));
@@ -380,7 +384,7 @@ export class LogView {
     if (!s && ev.ev !== 'token') return;
     const st = s || this.agent.stats || {};
     const parts = [];
-    if (m) parts.push(['model', `${m.name} (${m.arch}, ${m.quant.split(' ')[0]})`], ['ctx', `${st.prompt_tokens ?? 0}/${m.ctx}`]);
+    if (m) parts.push(['model', `${m.name} (${m.arch}, ${(m.quant || 'onnx').split(' ')[0]})`], ['ctx', `${st.prompt_tokens ?? 0}/${m.ctx}`]);
     if (st.cached_tokens != null) parts.push(['cached', st.cached_tokens]);
     if (st.prefill_tps) parts.push(['prefill', `${st.prefill_tps.toFixed(1)} tok/s`]);
     if (ev.ev === 'token') parts.push(['gen', `${ev.tps.toFixed(1)} tok/s`]);
