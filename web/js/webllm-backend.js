@@ -1,6 +1,8 @@
 // Optional WebLLM (MLC WebGPU) backend alongside GGUF and Transformers.js.
 // Dynamically imported from CDN only when the user loads a WebLLM model.
 
+import { buildSystemPrompt, parseToolCalls, formatToolResponse, trimHistory } from './schema.js';
+
 const WEBLLM_CDN = 'https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm/+esm';
 
 let webllmMod = null;
@@ -32,32 +34,12 @@ export async function prepareWebllmConfig(modelId, libModelId) {
   };
 }
 
-function parseToolCalls(text) {
-  const calls = [];
-  const push = (raw) => {
-    const s = raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
-    try {
-      const obj = JSON.parse(s);
-      if (obj && typeof obj.name === 'string' && ('arguments' in obj || text.includes('<tool_call>'))) {
-        const args = typeof obj.arguments === 'string'
-          ? (() => { try { return JSON.parse(obj.arguments); } catch { return { input: obj.arguments }; } })()
-          : (obj.arguments ?? {});
-        calls.push([obj.name, args]);
-      }
-    } catch {}
-  };
-  for (const m of text.matchAll(/<tool_call>\s*([\s\S]*?)\s*<\/tool_call>/g)) push(m[1]);
-  if (!calls.length) {
-    for (const m of text.matchAll(/\{[^{}]*"name"\s*:\s*"[^"]+"[^{}]*"arguments"\s*:\s*(?:\{[^{}]*\}|"[^"]*")\s*\}/g)) push(m[0]);
-  }
-  return calls;
-}
-
 export class WebllmBackend {
   constructor(postEvent) {
     this.postEvent = postEvent;
     this.engine = null;
     this.modelId = '';
+    this.ctx = 4096;
     this.msgs = [];
     this.cfg = {
       system: '',
@@ -101,11 +83,12 @@ export class WebllmBackend {
     });
     onProg?.(total, total);
     this.modelId = modelId;
+    this.ctx = ctx || 4096;
     this.msgs = [];
     return {
       arch: 'mlc',
       name: modelId,
-      ctx: ctx || 4096,
+      ctx: this.ctx,
       train_ctx: 32768,
       backend: 'webllm-webgpu',
       quant: 'q4f16_1',
@@ -129,19 +112,13 @@ export class WebllmBackend {
   }
 
   #systemText() {
-    let s = this.cfg.system || '';
-    if (this.forceAnswer) {
-      return s + '\n\nDo not call any tools. Answer the user directly using the information you already have.';
-    }
-    const active = (this.cfg.tools || []).filter((t) => t.mode !== 'off');
-    if (active.length) {
-      s += '\n\n# Tools\n\nYou may call one or more functions to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>';
-      for (const t of active) {
-        s += '\n' + JSON.stringify({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } });
-      }
-      s += '\n</tools>\n\nFor each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{"name": <function-name>, "arguments": <args-json-object>}\n</tool_call>\n\nOnly call a tool when strictly necessary. Never echo "# Tools" or output JSON for greetings, identity questions, or general conversation—answer directly in plain text. Never repeat a tool call with identical arguments.';
-    }
-    return s;
+    return buildSystemPrompt({
+      system: this.cfg.system || '',
+      tools: this.cfg.tools || [],
+      forceAnswer: this.forceAnswer,
+      think: !!this.cfg.think,
+      nativeThink: /qwen3/i.test(this.modelId),
+    });
   }
 
   cmd(name, arg = {}) {
@@ -161,24 +138,28 @@ export class WebllmBackend {
       case 'context': {
         const sys = this.#systemText();
         const lines = (sys ? [{ role: 'system', content: sys }] : []).concat(this.msgs);
-        return { text: lines.map((m) => `[${m.role}]\n${m.content}`).join('\n\n') };
+        return {
+          text: lines.map((m) => `<|im_start|>${m.role}\n${m.content}<|im_end|>`).join('\n') + '\n<|im_start|>assistant\n',
+        };
       }
       case 'stop':
         this.stopReq = true;
         this.engine?.interruptGenerate?.();
         return { ev: 'stopped' };
-      case 'user':
+      case 'user': {
         if (this.busy) return { ev: 'error', message: 'agent is busy' };
         for (const c of this.pending.splice(0)) {
-          this.msgs.push({ role: 'user', content: `<tool_response>\n[${c.name}] Cancelled: the user sent a new message instead.\n</tool_response>` });
+          this.msgs.push(formatToolResponse(`[${c.name}] Cancelled: the user sent a new message instead.`, this.cfg.max_result_chars));
         }
-        this.msgs.push({ role: 'user', content: arg.text || '' });
+        const text = typeof arg === 'string' ? arg : (arg?.text || '');
+        this.msgs.push({ role: 'user', content: text });
         this.steps = 0;
         this.recentCalls = [];
         this.repeatBlocks = 0;
         this.forceAnswer = false;
         this.#runTurn();
         return { ev: 'started' };
+      }
       case 'tool_result': {
         const idx = this.pending.findIndex((c) => c.id === arg.id);
         if (idx < 0) return { ev: 'error', message: 'unknown tool call id' };
@@ -195,7 +176,7 @@ export class WebllmBackend {
         const content = same
           ? `${text}\n[Note: this returned the same result as your previous identical call. Do not repeat it; use what you have or answer the user.]`
           : text;
-        this.msgs.push({ role: 'user', content: `<tool_response>\n${content}\n</tool_response>` });
+        this.msgs.push(formatToolResponse(content, this.cfg.max_result_chars));
         if (this.pending.length === 0) {
           this.#runTurn();
           return { ev: 'resumed' };
@@ -213,6 +194,7 @@ export class WebllmBackend {
     this.stopReq = false;
     try {
       const sys = this.#systemText();
+      const dropped = trimHistory(this.msgs, sys, this.cfg.max_tokens || 768, this.ctx);
       const promptMsgs = (sys ? [{ role: 'system', content: sys }] : []).concat(this.msgs);
       const t0 = performance.now();
       let firstTok = null;
@@ -260,7 +242,8 @@ export class WebllmBackend {
         prefill_tokens: promptToks,
         prefill_tps: prefillTps,
         ctx_used: promptToks + compToks,
-        ctx_max: 4096,
+        ctx_max: this.ctx,
+        dropped_messages: dropped,
       };
 
       this.msgs.push({ role: 'assistant', content: reply });
@@ -293,12 +276,12 @@ export class WebllmBackend {
         const entry = { id, name, args };
         if (!mode || mode === 'off') {
           const msg = !mode ? `Error: unknown tool '${name}'.` : `Error: tool '${name}' is disabled by the user.`;
-          this.msgs.push({ role: 'user', content: `<tool_response>\n${msg}\n</tool_response>` });
+          this.msgs.push(formatToolResponse(msg, this.cfg.max_result_chars));
           entry.blocked = msg;
           autoErrors++;
         } else if (isStuck) {
           const msg = `Blocked: '${name}' was already called with identical arguments and returned the same result. Stop calling '${name}' and answer the user.`;
-          this.msgs.push({ role: 'user', content: `<tool_response>\n${msg}\n</tool_response>` });
+          this.msgs.push(formatToolResponse(msg, this.cfg.max_result_chars));
           entry.blocked = msg;
           autoErrors++;
           stepRepeatBlocks++;

@@ -139,6 +139,10 @@ export class ChatView {
     if (m) {
       think = m[1].trim();
       raw = raw.slice(m[0].length);
+    } else if (raw.includes('</think>')) {
+      const idx = raw.indexOf('</think>');
+      think = raw.slice(0, idx).replace(/^\s*<think>/, '').trim();
+      raw = raw.slice(idx + 8);
     }
     const visible = raw.replace(/<tool_call>[\s\S]*?(<\/tool_call>|$)/g, '').trim();
     c.el.innerHTML = (think ? `<details class="think"><summary>thinking</summary>${esc(think)}</details>` : '') + md(visible);

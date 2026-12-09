@@ -40,7 +40,6 @@ const FIELDS = [
   { key: 'attach_chars', label: 'Attached text in message (chars)', min: 500, max: 50000, step: 500, help: 'The rest is read with read_attachment' },
   { key: 'max_result_chars', label: 'Tool result limit (chars)', min: 200, max: 50000, step: 100 },
   { key: 'prefill_chunk', label: 'Prefill batch', min: 1, max: 256 },
-  { key: 'think', label: 'Thinking (Qwen3)', type: 'checkbox' },
   { key: 'auto_resume', label: 'Auto-resume downloads', type: 'checkbox' },
   { key: 'auto_load', label: 'Auto-load last model', type: 'checkbox' },
 ];
@@ -328,6 +327,11 @@ $('#ctxPick').onchange = (e) => {
   settingsView.render();
   if (agent.model && agent.lastSource && agent.state === 'idle') loadModel(agent.lastSource);
   else toast(`Context set to ${ctx.toLocaleString()} tokens (applies on next model load)`);
+};
+$('#thinkToggle').checked = !!prefs.settings.think;
+$('#thinkToggle').onchange = (e) => {
+  prefs.set({ think: e.target.checked });
+  if (agent.model) agent.configure(agent.getConfig());
 };
 $('#viewCtxBtn').onclick = () => {
   show('log');

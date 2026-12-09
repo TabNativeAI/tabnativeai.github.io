@@ -211,6 +211,9 @@ impl Agent {
     /// System prompt including the tool manifest (only tools that are not Off).
     pub fn system_text(&self) -> String {
         let mut s = self.set.system.clone();
+        if self.set.think && !self.uses_think_tags() {
+            s.push_str("\n\nBefore answering or calling a tool, think step by step inside <think>...</think> tags.");
+        }
         if self.force_answer {
             s.push_str("\n\nDo not call any tools. Answer the user directly using the information you already have.");
             return s;
@@ -226,7 +229,7 @@ impl Agent {
                 s.push('\n');
                 s.push_str(&J::obj().set("type", "function").set("function", f).dump());
             }
-            s.push_str("\n</tools>\n\nFor each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": <function-name>, \"arguments\": <args-json-object>}\n</tool_call>\n\nOnly call a tool when needed. Never repeat a tool call with identical arguments if you already have its result. Once you have enough information, reply directly to the user.");
+            s.push_str("\n</tools>\n\nFor each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": <function-name>, \"arguments\": <args-json-object>}\n</tool_call>\n\nOnly call a tool when needed. Never echo \"# Tools\" or output JSON for greetings, identity questions, or general conversation—answer directly in plain text. Never repeat a tool call with identical arguments if you already have its result. Once you have enough information, reply directly to the user.");
         }
         s
     }
@@ -281,7 +284,7 @@ impl Agent {
         }
         // Unanswered tool calls get cancelled when the user speaks.
         for c in std::mem::take(&mut self.pending) {
-            self.push_tool_msg(&c.name, "Cancelled: the user sent a new message instead.");
+            self.push_tool_msg(&c.name, &format!("[{}] Cancelled: the user sent a new message instead.", c.name));
         }
         self.msgs.push(Msg::new(Role::User, text));
         self.steps = 0;
@@ -784,8 +787,9 @@ impl Agent {
 /// Extract tool calls from generated text. Accepts Hermes `<tool_call>{json}</tool_call>`
 /// blocks, and a bare JSON object `{"name":..,"arguments"|"parameters":..}` as fallback.
 pub fn parse_tool_calls(text: &str) -> Vec<(String, J)> {
+    let clean = strip_think(text);
     let mut out = Vec::new();
-    let mut rest = text;
+    let mut rest = clean.as_str();
     while let Some(p) = rest.find("<tool_call>") {
         let after = &rest[p + "<tool_call>".len()..];
         let end = after.find("</tool_call>").unwrap_or(after.len());
@@ -796,7 +800,7 @@ pub fn parse_tool_calls(text: &str) -> Vec<(String, J)> {
     }
     if out.is_empty() {
         // Fallback for models that skip the tags: any embedded {"name":..,"arguments":..} object.
-        let t = strip_think(text);
+        let t = clean.as_str();
         let mut i = 0;
         while let Some(p) = t[i..].find('{') {
             let at = i + p;
@@ -815,11 +819,25 @@ pub fn parse_tool_calls(text: &str) -> Vec<(String, J)> {
     out
 }
 
-fn strip_think(t: &str) -> &str {
-    match t.find("</think>") {
-        Some(p) => &t[p + 8..],
-        None => t,
+fn strip_think(t: &str) -> String {
+    let mut out = String::with_capacity(t.len());
+    let mut rest = t;
+    while let Some(start) = rest.find("<think>") {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 7..];
+        match after.find("</think>") {
+            Some(end) => rest = &after[end + 8..],
+            None => {
+                rest = "";
+                break;
+            }
+        }
     }
+    out.push_str(rest);
+    if let Some(p) = out.find("</think>") {
+        out = out[p + 8..].to_string();
+    }
+    out
 }
 
 fn call_from_json(s: &str) -> Option<(String, J)> {
@@ -849,5 +867,9 @@ mod tests {
         let c = parse_tool_calls("{\"name\": \"page_read\", \"parameters\": {}}");
         assert_eq!(c[0].0, "page_read");
         assert!(parse_tool_calls("Just an answer.").is_empty());
+        assert!(parse_tool_calls("<think><tool_call>{\"name\":\"calculator\",\"arguments\":{\"expression\":\"1+1\"}}</tool_call></think>Done").is_empty());
+        let c = parse_tool_calls("reasoning...</think><tool_call>{\"name\":\"calculator\",\"arguments\":{\"expression\":\"3+3\"}}</tool_call>");
+        assert_eq!(c.len(), 1);
+        assert_eq!(c[0].0, "calculator");
     }
 }
