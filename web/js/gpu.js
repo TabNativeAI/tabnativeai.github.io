@@ -250,16 +250,25 @@ fn k_matmul(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_id) 
   let ty = p.u0;
   let cols = p.u1;
   let bsz = p.u6;
-  let b0 = wg.z * 4u;
+  let b0 = wg.z * 8u;
   let b1 = min(b0 + 1u, bsz - 1u);
   let b2 = min(b0 + 2u, bsz - 1u);
   let b3 = min(b0 + 3u, bsz - 1u);
+  let b4 = min(b0 + 4u, bsz - 1u);
+  let b5 = min(b0 + 5u, bsz - 1u);
+  let b6 = min(b0 + 6u, bsz - 1u);
+  let b7 = min(b0 + 7u, bsz - 1u);
   let r0 = r * p.u3;
   let xo0 = p.u4 + b0 * cols;
   let xo1 = p.u4 + b1 * cols;
   let xo2 = p.u4 + b2 * cols;
   let xo3 = p.u4 + b3 * cols;
-  var acc4 = vec4<f32>(0.0);
+  let xo4 = p.u4 + b4 * cols;
+  let xo5 = p.u4 + b5 * cols;
+  let xo6 = p.u4 + b6 * cols;
+  let xo7 = p.u4 + b7 * cols;
+  var accA = vec4<f32>(0.0);
+  var accB = vec4<f32>(0.0);
 
   if (bsz == 1u) {
     var acc = 0.0;
@@ -406,56 +415,71 @@ fn k_matmul(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_id) 
     return;
   }
 
-  // Batched prefill (4 tokens per workgroup: reads weights once for 4 tokens)
+  // Batched prefill (8 tokens per workgroup: reads weights once for 8 tokens)
   if (ty == 0u) {
     for (var i = tid; i < cols; i += 64u) {
       let wv = rd_f32(r0 + i * 4u);
-      acc4 += wv * vec4<f32>(a[xo0 + i], a[xo1 + i], a[xo2 + i], a[xo3 + i]);
+      accA += wv * vec4<f32>(a[xo0 + i], a[xo1 + i], a[xo2 + i], a[xo3 + i]);
+      accB += wv * vec4<f32>(a[xo4 + i], a[xo5 + i], a[xo6 + i], a[xo7 + i]);
     }
   } else if (ty == 1u) {
     for (var i = tid; i < cols; i += 64u) {
       let wv = rd_f16(r0 + i * 2u);
-      acc4 += wv * vec4<f32>(a[xo0 + i], a[xo1 + i], a[xo2 + i], a[xo3 + i]);
+      accA += wv * vec4<f32>(a[xo0 + i], a[xo1 + i], a[xo2 + i], a[xo3 + i]);
+      accB += wv * vec4<f32>(a[xo4 + i], a[xo5 + i], a[xo6 + i], a[xo7 + i]);
     }
   } else if (ty == 8u) {
     for (var blk = tid; blk < cols / 32u; blk += 64u) {
-      let bo = r0 + blk * 34u; let d = rd_f16(bo); var s = vec4<f32>(0.0);
+      let bo = r0 + blk * 34u; let d = rd_f16(bo);
+      var sA = vec4<f32>(0.0); var sB = vec4<f32>(0.0);
       let off = blk * 32u;
       for (var i = 0u; i < 32u; i += 1u) {
         let wv = rd_i8(bo + 2u + i);
-        s += wv * vec4<f32>(a[xo0 + off + i], a[xo1 + off + i], a[xo2 + off + i], a[xo3 + off + i]);
+        sA += wv * vec4<f32>(a[xo0 + off + i], a[xo1 + off + i], a[xo2 + off + i], a[xo3 + off + i]);
+        sB += wv * vec4<f32>(a[xo4 + off + i], a[xo5 + off + i], a[xo6 + off + i], a[xo7 + off + i]);
       }
-      acc4 += d * s;
+      accA += d * sA; accB += d * sB;
     }
   } else if (ty == 2u || ty == 3u) {
     let bs = select(18u, 20u, ty == 3u); let qo = select(2u, 4u, ty == 3u);
     for (var blk = tid; blk < cols / 32u; blk += 64u) {
       let bo = r0 + blk * bs; let d = rd_f16(bo); let m = select(0.0, rd_f16(bo + 2u), ty == 3u);
-      var s = vec4<f32>(0.0); var sx = vec4<f32>(0.0); let off = blk * 32u;
+      var sA = vec4<f32>(0.0); var sxA = vec4<f32>(0.0);
+      var sB = vec4<f32>(0.0); var sxB = vec4<f32>(0.0);
+      let off = blk * 32u;
       for (var l = 0u; l < 16u; l += 1u) {
         let q = rd_u8(bo + qo + l);
         let q0 = f32(q & 0xFu) - select(8.0, 0.0, ty == 3u);
         let q1 = f32(q >> 4u) - select(8.0, 0.0, ty == 3u);
-        let v0 = vec4<f32>(a[xo0 + off + l], a[xo1 + off + l], a[xo2 + off + l], a[xo3 + off + l]);
-        let v1 = vec4<f32>(a[xo0 + off + l + 16u], a[xo1 + off + l + 16u], a[xo2 + off + l + 16u], a[xo3 + off + l + 16u]);
-        s += q0 * v0 + q1 * v1; sx += v0 + v1;
+        let v0A = vec4<f32>(a[xo0 + off + l], a[xo1 + off + l], a[xo2 + off + l], a[xo3 + off + l]);
+        let v1A = vec4<f32>(a[xo0 + off + l + 16u], a[xo1 + off + l + 16u], a[xo2 + off + l + 16u], a[xo3 + off + l + 16u]);
+        let v0B = vec4<f32>(a[xo4 + off + l], a[xo5 + off + l], a[xo6 + off + l], a[xo7 + off + l]);
+        let v1B = vec4<f32>(a[xo4 + off + l + 16u], a[xo5 + off + l + 16u], a[xo6 + off + l + 16u], a[xo7 + off + l + 16u]);
+        sA += q0 * v0A + q1 * v1A; sxA += v0A + v1A;
+        sB += q0 * v0B + q1 * v1B; sxB += v0B + v1B;
       }
-      acc4 += d * s + m * sx;
+      accA += d * sA + m * sxA; accB += d * sB + m * sxB;
     }
   } else if (ty == 6u || ty == 7u) {
     let bs = select(22u, 24u, ty == 7u); let ho = select(2u, 4u, ty == 7u);
     for (var blk = tid; blk < cols / 32u; blk += 64u) {
       let bo = r0 + blk * bs; let d = rd_f16(bo); let m = select(0.0, rd_f16(bo + 2u), ty == 7u);
-      let qh = rd_u32(bo + ho); var s = vec4<f32>(0.0); var sx = vec4<f32>(0.0); let off = blk * 32u;
+      let qh = rd_u32(bo + ho);
+      var sA = vec4<f32>(0.0); var sxA = vec4<f32>(0.0);
+      var sB = vec4<f32>(0.0); var sxB = vec4<f32>(0.0);
+      let off = blk * 32u;
       for (var l = 0u; l < 16u; l += 1u) {
         let q = rd_u8(bo + ho + 4u + l);
         let q0 = f32((q & 0xFu) | (((qh >> l) << 4u) & 0x10u)) - select(16.0, 0.0, ty == 7u);
         let q1 = f32((q >> 4u) | ((qh >> (l + 12u)) & 0x10u)) - select(16.0, 0.0, ty == 7u);
-        let v0 = vec4<f32>(a[xo0 + off + l], a[xo1 + off + l], a[xo2 + off + l], a[xo3 + off + l]);
-        let v1 = vec4<f32>(a[xo0 + off + l + 16u], a[xo1 + off + l + 16u], a[xo2 + off + l + 16u], a[xo3 + off + l + 16u]);
-        s += q0 * v0 + q1 * v1; sx += v0 + v1;
+        let v0A = vec4<f32>(a[xo0 + off + l], a[xo1 + off + l], a[xo2 + off + l], a[xo3 + off + l]);
+        let v1A = vec4<f32>(a[xo0 + off + l + 16u], a[xo1 + off + l + 16u], a[xo2 + off + l + 16u], a[xo3 + off + l + 16u]);
+        let v0B = vec4<f32>(a[xo4 + off + l], a[xo5 + off + l], a[xo6 + off + l], a[xo7 + off + l]);
+        let v1B = vec4<f32>(a[xo4 + off + l + 16u], a[xo5 + off + l + 16u], a[xo6 + off + l + 16u], a[xo7 + off + l + 16u]);
+        sA += q0 * v0A + q1 * v1A; sxA += v0A + v1A;
+        sB += q0 * v0B + q1 * v1B; sxB += v0B + v1B;
       }
-      acc4 += d * s + m * sx;
+      accA += d * sA + m * sxA; accB += d * sB + m * sxB;
     }
   } else if (ty == 10u) {
     for (var g = tid; g < cols / 16u; g += 64u) {
@@ -464,13 +488,16 @@ fn k_matmul(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_id) 
       let fs = d * f32(sc_b & 0xFu); let fm = dmin * f32(sc_b >> 4u);
       let n = gg >> 3u; let j = (gg >> 1u) & 3u; let sh = 2u * j;
       let qo = bo + 16u + n * 32u + (gg & 1u) * 16u; let off = g * 16u;
-      var s = vec4<f32>(0.0); var sx = vec4<f32>(0.0);
+      var sA = vec4<f32>(0.0); var sxA = vec4<f32>(0.0);
+      var sB = vec4<f32>(0.0); var sxB = vec4<f32>(0.0);
       for (var l = 0u; l < 16u; l += 1u) {
         let q = f32((rd_u8(qo + l) >> sh) & 3u);
-        let xv = vec4<f32>(a[xo0 + off + l], a[xo1 + off + l], a[xo2 + off + l], a[xo3 + off + l]);
-        s += q * xv; sx += xv;
+        let xvA = vec4<f32>(a[xo0 + off + l], a[xo1 + off + l], a[xo2 + off + l], a[xo3 + off + l]);
+        let xvB = vec4<f32>(a[xo4 + off + l], a[xo5 + off + l], a[xo6 + off + l], a[xo7 + off + l]);
+        sA += q * xvA; sxA += xvA;
+        sB += q * xvB; sxB += xvB;
       }
-      acc4 += fs * s - fm * sx;
+      accA += fs * sA - fm * sxA; accB += fs * sB - fm * sxB;
     }
   } else if (ty == 11u) {
     for (var g = tid; g < cols / 16u; g += 64u) {
@@ -487,13 +514,14 @@ fn k_matmul(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_id) 
       let n = gg >> 3u; let j = (gg >> 1u) & 3u; let sh = 2u * j;
       let m = 1u << (n * 4u + j); let l0 = (gg & 1u) * 16u;
       let qo = bo + 32u + n * 32u + l0; let ho = bo + l0; let off = g * 16u;
-      var s = vec4<f32>(0.0);
+      var sA = vec4<f32>(0.0); var sB = vec4<f32>(0.0);
       for (var l = 0u; l < 16u; l += 1u) {
         let q2 = (rd_u8(qo + l) >> sh) & 3u; let hb = rd_u8(ho + l) & m;
         let q = f32(i32(q2) - select(4, 0, hb != 0u));
-        s += q * vec4<f32>(a[xo0 + off + l], a[xo1 + off + l], a[xo2 + off + l], a[xo3 + off + l]);
+        sA += q * vec4<f32>(a[xo0 + off + l], a[xo1 + off + l], a[xo2 + off + l], a[xo3 + off + l]);
+        sB += q * vec4<f32>(a[xo4 + off + l], a[xo5 + off + l], a[xo6 + off + l], a[xo7 + off + l]);
       }
-      acc4 += fs * s;
+      accA += fs * sA; accB += fs * sB;
     }
   } else if (ty == 12u) {
     for (var grp = tid; grp < cols / 32u; grp += 64u) {
@@ -506,7 +534,8 @@ fn k_matmul(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_id) 
       let jj = j >> 1u; let sh = (j & 1u) * 4u;
       let qbase = (bo + 16u + jj * 32u) >> 2u;
       let off = grp * 32u;
-      var s = vec4<f32>(0.0); var sx = vec4<f32>(0.0);
+      var sA = vec4<f32>(0.0); var sxA = vec4<f32>(0.0);
+      var sB = vec4<f32>(0.0); var sxB = vec4<f32>(0.0);
       for (var lw = 0u; lw < 8u; lw += 1u) {
         let qw = w[qbase + lw];
         let l = off + lw * 4u;
@@ -520,10 +549,16 @@ fn k_matmul(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_id) 
         let xv1 = vec4<f32>(a[xo1 + l], a[xo1 + l + 1u], a[xo1 + l + 2u], a[xo1 + l + 3u]);
         let xv2 = vec4<f32>(a[xo2 + l], a[xo2 + l + 1u], a[xo2 + l + 2u], a[xo2 + l + 3u]);
         let xv3 = vec4<f32>(a[xo3 + l], a[xo3 + l + 1u], a[xo3 + l + 2u], a[xo3 + l + 3u]);
-        s += vec4<f32>(dot(qv, xv0), dot(qv, xv1), dot(qv, xv2), dot(qv, xv3));
-        sx += vec4<f32>(xv0.x + xv0.y + xv0.z + xv0.w, xv1.x + xv1.y + xv1.z + xv1.w, xv2.x + xv2.y + xv2.z + xv2.w, xv3.x + xv3.y + xv3.z + xv3.w);
+        let xv4 = vec4<f32>(a[xo4 + l], a[xo4 + l + 1u], a[xo4 + l + 2u], a[xo4 + l + 3u]);
+        let xv5 = vec4<f32>(a[xo5 + l], a[xo5 + l + 1u], a[xo5 + l + 2u], a[xo5 + l + 3u]);
+        let xv6 = vec4<f32>(a[xo6 + l], a[xo6 + l + 1u], a[xo6 + l + 2u], a[xo6 + l + 3u]);
+        let xv7 = vec4<f32>(a[xo7 + l], a[xo7 + l + 1u], a[xo7 + l + 2u], a[xo7 + l + 3u]);
+        sA += vec4<f32>(dot(qv, xv0), dot(qv, xv1), dot(qv, xv2), dot(qv, xv3));
+        sB += vec4<f32>(dot(qv, xv4), dot(qv, xv5), dot(qv, xv6), dot(qv, xv7));
+        sxA += vec4<f32>(xv0.x + xv0.y + xv0.z + xv0.w, xv1.x + xv1.y + xv1.z + xv1.w, xv2.x + xv2.y + xv2.z + xv2.w, xv3.x + xv3.y + xv3.z + xv3.w);
+        sxB += vec4<f32>(xv4.x + xv4.y + xv4.z + xv4.w, xv5.x + xv5.y + xv5.z + xv5.w, xv6.x + xv6.y + xv6.z + xv6.w, xv7.x + xv7.y + xv7.z + xv7.w);
       }
-      acc4 += fs * s - fm * sx;
+      accA += fs * sA - fm * sxA; accB += fs * sB - fm * sxB;
     }
   } else if (ty == 14u) {
     for (var g = tid; g < cols / 16u; g += 64u) {
@@ -533,26 +568,35 @@ fn k_matmul(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_id) 
       let qh_off = bo + 128u + n * 32u + (lg & 1u) * 16u;
       let ql_off = bo + n * 64u + (lg & 1u) * 16u + ((lg >> 1u) & 1u) * 32u;
       let q_hi = (lg >> 2u) != 0u; let h_sh = (lg >> 1u) * 2u; let off = g * 16u;
-      var s = vec4<f32>(0.0);
+      var sA = vec4<f32>(0.0); var sB = vec4<f32>(0.0);
       for (var l = 0u; l < 16u; l += 1u) {
         let ql = rd_u8(ql_off + l); let qh = rd_u8(qh_off + l);
         let lo4 = select(ql & 0xFu, ql >> 4u, q_hi); let hi2 = ((qh >> h_sh) & 3u) << 4u;
         let q = f32(lo4 | hi2) - 32.0;
-        s += q * vec4<f32>(a[xo0 + off + l], a[xo1 + off + l], a[xo2 + off + l], a[xo3 + off + l]);
+        sA += q * vec4<f32>(a[xo0 + off + l], a[xo1 + off + l], a[xo2 + off + l], a[xo3 + off + l]);
+        sB += q * vec4<f32>(a[xo4 + off + l], a[xo5 + off + l], a[xo6 + off + l], a[xo7 + off + l]);
       }
-      acc4 += fs * s;
+      accA += fs * sA; accB += fs * sB;
     }
   }
 
-  let t0 = reduce_sum(tid, acc4.x);
-  let t1 = reduce_sum(tid, acc4.y);
-  let t2 = reduce_sum(tid, acc4.z);
-  let t3 = reduce_sum(tid, acc4.w);
+  let t0 = reduce_sum(tid, accA.x);
+  let t1 = reduce_sum(tid, accA.y);
+  let t2 = reduce_sum(tid, accA.z);
+  let t3 = reduce_sum(tid, accA.w);
+  let t4 = reduce_sum(tid, accB.x);
+  let t5 = reduce_sum(tid, accB.y);
+  let t6 = reduce_sum(tid, accB.z);
+  let t7 = reduce_sum(tid, accB.w);
   if (tid == 0u) {
     out[p.u5 + b0 * rows + r] = t0;
     if (b0 + 1u < bsz) { out[p.u5 + (b0 + 1u) * rows + r] = t1; }
     if (b0 + 2u < bsz) { out[p.u5 + (b0 + 2u) * rows + r] = t2; }
     if (b0 + 3u < bsz) { out[p.u5 + (b0 + 3u) * rows + r] = t3; }
+    if (b0 + 4u < bsz) { out[p.u5 + (b0 + 4u) * rows + r] = t4; }
+    if (b0 + 5u < bsz) { out[p.u5 + (b0 + 5u) * rows + r] = t5; }
+    if (b0 + 6u < bsz) { out[p.u5 + (b0 + 6u) * rows + r] = t6; }
+    if (b0 + 7u < bsz) { out[p.u5 + (b0 + 7u) * rows + r] = t7; }
   }
 }
 
@@ -960,7 +1004,7 @@ export class GpuRunner {
     const matmul = (w, a, out, xOff = 0, outOff = 0) => {
       const gx = Math.min(w.rows, 65535);
       const gy = Math.ceil(w.rows / 65535);
-      const gz = bsz === 1 ? 1 : Math.ceil(bsz / 4);
+      const gz = bsz === 1 ? 1 : Math.ceil(bsz / 8);
       run(this.p.matmul, w.buf, a, this.dummyF32, out, push(w.ty, w.cols, w.rows, w.rb, xOff, outOff, bsz), gx, gy, gz);
     };
 
