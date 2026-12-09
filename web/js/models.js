@@ -14,6 +14,9 @@ export const CATALOG = [
   { file: 'Qwen3-14B-abliterated.Q4_K_M.gguf', repo: 'mradermacher/Qwen3-14B-abliterated-GGUF', size: 9001753408, name: 'Qwen3 14B (Q4)', tags: ['uncensored', 'gpu', '24GB+ RAM', 'thinking', 'tools'], arch: 'qwen3' },
   { file: 'webllm:Dans/Qwen2.5-7B-Instruct-abliterated-v3-q4f16_1-MLC', repo: 'Dans/Qwen2.5-7B-Instruct-abliterated-v3-q4f16_1-MLC', libModelId: 'Qwen2.5-7B-Instruct-q4f16_1-MLC', size: 4500000000, name: 'Qwen2.5 7B Abliterated (WebLLM)', tags: ['uncensored', 'webllm', 'webgpu', '16GB+ RAM', 'tools'], arch: 'mlc', webllm: true, rec: true },
   { file: 'webllm:huggingkot/Dolphin3.0-Qwen2.5-3b-q4f16_1-MLC', repo: 'huggingkot/Dolphin3.0-Qwen2.5-3b-q4f16_1-MLC', libModelId: 'Qwen2.5-3B-Instruct-q4f16_1-MLC', size: 1750563535, name: 'Dolphin 3.0 Qwen2.5 3B (WebLLM)', tags: ['uncensored', 'webllm', 'webgpu', 'tools'], arch: 'mlc', webllm: true },
+  { file: 'webllm:Hermes-3-Llama-3.1-8B-q4f16_1-MLC', repo: 'Hermes-3-Llama-3.1-8B-q4f16_1-MLC', size: 4530000000, name: 'Hermes 3 Llama 3.1 8B (WebLLM)', tags: ['uncensored', 'webllm', 'webgpu', '16GB+ RAM', 'tools'], arch: 'mlc', webllm: true },
+  { file: 'webllm:huggingkot/Dolphin3.0-Llama3.1-8B-q4f16_1-MLC', repo: 'huggingkot/Dolphin3.0-Llama3.1-8B-q4f16_1-MLC', libModelId: 'Llama-3.1-8B-Instruct-q4f16_1-MLC', size: 4530000000, name: 'Dolphin 3.0 Llama 3.1 8B (WebLLM)', tags: ['uncensored', 'webllm', 'webgpu', '16GB+ RAM', 'tools'], arch: 'mlc', webllm: true },
+  { file: 'webllm:PPeSse/WhiteRabbitNeo-v2-q4f32-transcoded-MLC', repo: 'PPeSse/WhiteRabbitNeo-v2-q4f32-transcoded-MLC', libModelId: 'Llama-3-8B-Instruct-q4f32_1-MLC', size: 4530000000, name: 'WhiteRabbitNeo v2 8B (WebLLM)', tags: ['cyber', 'uncensored', 'webllm', 'webgpu', '16GB+ RAM', 'tools'], arch: 'mlc', webllm: true },
 ];
 
 export const MAX_WASM_MODEL_BYTES = 3.35e9; // 4 GiB wasm32 memory minus room for the (f16) KV cache
