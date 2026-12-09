@@ -20,6 +20,8 @@ struct Params {
 @group(0) @binding(6) var<storage, read_write> vc: array<u32>;
 
 var<workgroup> smem: array<f32, 64>;
+var<workgroup> ws: array<f32, 1056>;
+var<workgroup> xs: array<f32, 1056>;
 
 fn rd_u8(off: u32) -> u32 {
   return (w[off >> 2u] >> ((off & 3u) * 8u)) & 0xFFu;
@@ -600,6 +602,236 @@ fn k_matmul(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_id) 
   }
 }
 
+// --- Tiled 32x32x32 GEMM for batched prefill (bsz >= 8): p.u0=ty, p.u1=cols, p.u2=rows, p.u3=row_bytes, p.u4=x_off, p.u5=out_off, p.u6=bsz ---
+@compute @workgroup_size(64)
+fn k_matmul_tile(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>) {
+  let tid = lid.x;
+  let ty = p.u0;
+  let cols = p.u1;
+  let rows = p.u2;
+  let bsz = p.u6;
+  let r0_tile = wg.x * 32u;
+  let b0_tile = wg.z * 32u;
+
+  let lr = tid >> 1u;
+  let half = tid & 1u;
+  let row = r0_tile + lr;
+  let tok = b0_tile + lr;
+  let tr = (tid >> 3u) * 4u;
+  let tc = (tid & 7u) * 4u;
+
+  var c0 = vec4<f32>(0.0);
+  var c1 = vec4<f32>(0.0);
+  var c2 = vec4<f32>(0.0);
+  var c3 = vec4<f32>(0.0);
+
+  let n_k = (cols + 31u) / 32u;
+  for (var k_blk = 0u; k_blk < n_k; k_blk += 1u) {
+    let k0 = k_blk * 32u;
+    let w_base = lr * 33u + half * 16u;
+    if (row < rows) {
+      let r0 = row * p.u3;
+      if (ty == 12u) {
+        let sb = k_blk >> 3u; let j = k_blk & 7u; let bo = r0 + sb * 144u;
+        let wbo = bo >> 2u;
+        let dm = unpack2x16float(w[wbo]);
+        var sc_u: u32; var mn_u: u32;
+        let s0 = w[wbo + 1u]; let s1 = w[wbo + 2u]; let s2 = w[wbo + 3u];
+        if (j < 4u) {
+          let shb = j * 8u;
+          sc_u = (s0 >> shb) & 63u;
+          mn_u = (s1 >> shb) & 63u;
+        } else {
+          let shb = (j - 4u) * 8u;
+          let b8 = (s2 >> shb) & 0xFFu;
+          sc_u = (b8 & 0xFu) | (((s0 >> (shb + 6u)) & 3u) << 4u);
+          mn_u = (b8 >> 4u) | (((s1 >> (shb + 6u)) & 3u) << 4u);
+        }
+        let fs = dm.x * f32(sc_u); let fm = dm.y * f32(mn_u);
+        let jj = j >> 1u; let sh = (j & 1u) * 4u;
+        let qbase = wbo + 4u + jj * 8u + half * 4u;
+        for (var lw = 0u; lw < 4u; lw += 1u) {
+          let qw = w[qbase + lw];
+          let l = lw * 4u;
+          ws[w_base + l]      = fs * f32((qw >> sh) & 0xFu) - fm;
+          ws[w_base + l + 1u] = fs * f32((qw >> (8u + sh)) & 0xFu) - fm;
+          ws[w_base + l + 2u] = fs * f32((qw >> (16u + sh)) & 0xFu) - fm;
+          ws[w_base + l + 3u] = fs * f32((qw >> (24u + sh)) & 0xFu) - fm;
+        }
+      } else if (ty == 8u) {
+        let bo = r0 + k_blk * 34u; let d = rd_f16(bo);
+        let q_off = bo + 2u + half * 16u;
+        for (var l = 0u; l < 16u; l += 1u) {
+          ws[w_base + l] = d * rd_i8(q_off + l);
+        }
+      } else if (ty == 14u) {
+        let g = k_blk * 2u + half;
+        let sb = g >> 4u; let gg = g & 15u; let bo = r0 + sb * 210u;
+        let d = rd_f16(bo + 208u); let fs = d * rd_i8(bo + 192u + gg);
+        let n = gg >> 3u; let lg = gg & 7u;
+        let qh_off = bo + 128u + n * 32u + (lg & 1u) * 16u;
+        let ql_off = bo + n * 64u + (lg & 1u) * 16u + ((lg >> 1u) & 1u) * 32u;
+        let q_hi = (lg >> 2u) != 0u; let h_sh = (lg >> 1u) * 2u;
+        for (var l = 0u; l < 16u; l += 1u) {
+          let ql = rd_u8(ql_off + l); let qh = rd_u8(qh_off + l);
+          let lo4 = select(ql & 0xFu, ql >> 4u, q_hi); let hi2 = ((qh >> h_sh) & 3u) << 4u;
+          ws[w_base + l] = fs * (f32(lo4 | hi2) - 32.0);
+        }
+      } else if (ty == 1u) {
+        for (var l = 0u; l < 16u; l += 1u) {
+          let cc = k0 + half * 16u + l;
+          ws[w_base + l] = select(0.0, rd_f16(r0 + cc * 2u), cc < cols);
+        }
+      } else {
+        for (var l = 0u; l < 16u; l += 1u) {
+          let cc = k0 + half * 16u + l;
+          ws[w_base + l] = select(0.0, rd_f32(r0 + cc * 4u), cc < cols);
+        }
+      }
+    } else {
+      for (var l = 0u; l < 16u; l += 1u) { ws[w_base + l] = 0.0; }
+    }
+
+    if (tok < bsz) {
+      let x_src = p.u4 + tok * cols + k0 + half * 16u;
+      for (var l = 0u; l < 16u; l += 1u) {
+        let cc = k0 + half * 16u + l;
+        xs[w_base + l] = select(0.0, a[x_src + l], cc < cols);
+      }
+    } else {
+      for (var l = 0u; l < 16u; l += 1u) { xs[w_base + l] = 0.0; }
+    }
+
+    workgroupBarrier();
+
+    for (var kk = 0u; kk < 32u; kk += 1u) {
+      let bv = vec4<f32>(
+        xs[tc * 33u + kk],
+        xs[(tc + 1u) * 33u + kk],
+        xs[(tc + 2u) * 33u + kk],
+        xs[(tc + 3u) * 33u + kk]
+      );
+      c0 += ws[tr * 33u + kk] * bv;
+      c1 += ws[(tr + 1u) * 33u + kk] * bv;
+      c2 += ws[(tr + 2u) * 33u + kk] * bv;
+      c3 += ws[(tr + 3u) * 33u + kk] * bv;
+    }
+
+    workgroupBarrier();
+  }
+
+  for (var j = 0u; j < 4u; j += 1u) {
+    let bt = b0_tile + tc + j;
+    if (bt < bsz) {
+      let dst = p.u5 + bt * rows + r0_tile + tr;
+      if (r0_tile + tr < rows) { out[dst] = c0[j]; }
+      if (r0_tile + tr + 1u < rows) { out[dst + 1u] = c1[j]; }
+      if (r0_tile + tr + 2u < rows) { out[dst + 2u] = c2[j]; }
+      if (r0_tile + tr + 3u < rows) { out[dst + 3u] = c3[j]; }
+    }
+  }
+}
+
+// --- Fast single-token decode matmul (8 rows per workgroup, 8 threads per row):
+// p.u0=ty, p.u1=cols, p.u2=rows, p.u3=row_bytes, p.u4=x_off, p.u5=out_off ---
+@compute @workgroup_size(64)
+fn k_matmul_vec(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>) {
+  let tid = lid.x;
+  let r_local = tid >> 3u;
+  let t_local = tid & 7u;
+  let r = (wg.x + wg.y * 65535u) * 8u + r_local;
+  let rows = p.u2;
+  let ty = p.u0;
+  let cols = p.u1;
+  let xo = p.u4;
+  var acc = 0.0;
+
+  if (r < rows) {
+    let r0 = r * p.u3;
+    if (ty == 12u) {
+      let n_grp = cols / 32u;
+      for (var grp = t_local; grp < n_grp; grp += 8u) {
+        let sb = grp >> 3u; let j = grp & 7u; let bo = r0 + sb * 144u;
+        let wbo = bo >> 2u;
+        let dm = unpack2x16float(w[wbo]);
+        var sc_u: u32; var mn_u: u32;
+        let s0 = w[wbo + 1u]; let s1 = w[wbo + 2u];
+        if (j < 4u) {
+          let shb = j * 8u;
+          sc_u = (s0 >> shb) & 63u;
+          mn_u = (s1 >> shb) & 63u;
+        } else {
+          let s2 = w[wbo + 3u];
+          let shb = (j - 4u) * 8u;
+          let b8 = (s2 >> shb) & 0xFFu;
+          sc_u = (b8 & 0xFu) | (((s0 >> (shb + 6u)) & 3u) << 4u);
+          mn_u = (b8 >> 4u) | (((s1 >> (shb + 6u)) & 3u) << 4u);
+        }
+        let fs = dm.x * f32(sc_u); let fm = dm.y * f32(mn_u);
+        let jj = j >> 1u; let sh = (j & 1u) * 4u;
+        let qbase = wbo + 4u + jj * 8u;
+        let x0 = xo + grp * 32u;
+        var s = 0.0; var sx = 0.0;
+        for (var lw = 0u; lw < 8u; lw += 1u) {
+          let qw = w[qbase + lw];
+          let l = lw * 4u;
+          let qv = vec4<f32>(
+            f32((qw >> sh) & 0xFu),
+            f32((qw >> (8u + sh)) & 0xFu),
+            f32((qw >> (16u + sh)) & 0xFu),
+            f32((qw >> (24u + sh)) & 0xFu)
+          );
+          let xv = vec4<f32>(a[x0 + l], a[x0 + l + 1u], a[x0 + l + 2u], a[x0 + l + 3u]);
+          s += dot(qv, xv);
+          sx += xv.x + xv.y + xv.z + xv.w;
+        }
+        acc += fs * s - fm * sx;
+      }
+    } else if (ty == 8u) {
+      let n_blk = cols / 32u;
+      for (var blk = t_local; blk < n_blk; blk += 8u) {
+        let bo = r0 + blk * 34u;
+        let d = rd_f16(bo);
+        var s = 0.0;
+        let x0 = xo + blk * 32u;
+        for (var i = 0u; i < 32u; i += 1u) { s += rd_i8(bo + 2u + i) * a[x0 + i]; }
+        acc += d * s;
+      }
+    } else if (ty == 14u) {
+      let n_g = cols / 16u;
+      for (var g = t_local; g < n_g; g += 8u) {
+        let sb = g >> 4u; let gg = g & 15u; let bo = r0 + sb * 210u;
+        let d = rd_f16(bo + 208u); let fs = d * rd_i8(bo + 192u + gg);
+        let n = gg >> 3u; let lg = gg & 7u;
+        let qh_off = bo + 128u + n * 32u + (lg & 1u) * 16u;
+        let ql_off = bo + n * 64u + (lg & 1u) * 16u + ((lg >> 1u) & 1u) * 32u;
+        let q_hi = (lg >> 2u) != 0u; let h_sh = (lg >> 1u) * 2u; let x0 = xo + g * 16u;
+        var s = 0.0;
+        for (var l = 0u; l < 16u; l += 1u) {
+          let ql = rd_u8(ql_off + l); let qh = rd_u8(qh_off + l);
+          let lo4 = select(ql & 0xFu, ql >> 4u, q_hi); let hi2 = ((qh >> h_sh) & 3u) << 4u;
+          s += (f32(lo4 | hi2) - 32.0) * a[x0 + l];
+        }
+        acc += fs * s;
+      }
+    } else if (ty == 1u) {
+      for (var i = t_local; i < cols; i += 8u) { acc += rd_f16(r0 + i * 2u) * a[xo + i]; }
+    } else {
+      for (var i = t_local; i < cols; i += 8u) { acc += rd_f32(r0 + i * 4u) * a[xo + i]; }
+    }
+  }
+
+  smem[tid] = acc;
+  workgroupBarrier();
+  if (t_local < 4u) { smem[tid] += smem[tid + 4u]; }
+  workgroupBarrier();
+  if (t_local < 2u) { smem[tid] += smem[tid + 2u]; }
+  workgroupBarrier();
+  if (t_local == 0u && r < rows) {
+    out[p.u5 + r] = smem[tid] + smem[tid + 1u];
+  }
+}
+
 // --- Add bias: p.u0=dim, p.u1=bias_off, p.u2=out_off, p.u3=total ---
 @compute @workgroup_size(64)
 fn k_add_bias(@builtin(global_invocation_id) gid: vec3<u32>) {
@@ -842,6 +1074,8 @@ export class GpuRunner {
       embed: pipe('k_embed'),
       rmsnorm: pipe('k_rmsnorm'),
       matmul: pipe('k_matmul'),
+      matmulTile: pipe('k_matmul_tile'),
+      matmulVec: pipe('k_matmul_vec'),
       addBias: pipe('k_add_bias'),
       rope: pipe('k_rope'),
       kvStore: pipe('k_kv_store'),
@@ -1002,6 +1236,19 @@ export class GpuRunner {
       pass.dispatchWorkgroups(gx, gy, gz);
     };
     const matmul = (w, a, out, xOff = 0, outOff = 0) => {
+      if (bsz === 1 && (w.ty === 0 || w.ty === 1 || w.ty === 8 || w.ty === 12 || w.ty === 14)) {
+        const wgRows = Math.ceil(w.rows / 8);
+        const gx = Math.min(wgRows, 65535);
+        const gy = Math.ceil(wgRows / 65535);
+        run(this.p.matmulVec, w.buf, a, this.dummyF32, out, push(w.ty, w.cols, w.rows, w.rb, xOff, outOff, 1), gx, gy, 1);
+        return;
+      }
+      if (bsz >= 8 && (w.ty === 0 || w.ty === 1 || w.ty === 8 || w.ty === 12 || w.ty === 14)) {
+        const gx = Math.ceil(w.rows / 32);
+        const gz = Math.ceil(bsz / 32);
+        run(this.p.matmulTile, w.buf, a, this.dummyF32, out, push(w.ty, w.cols, w.rows, w.rb, xOff, outOff, bsz), gx, 1, gz);
+        return;
+      }
       const gx = Math.min(w.rows, 65535);
       const gy = Math.ceil(w.rows / 65535);
       const gz = bsz === 1 ? 1 : Math.ceil(bsz / 8);
@@ -1045,9 +1292,13 @@ export class GpuRunner {
 
     if (wantLogits) {
       run(this.p.rmsnorm, this.dummyU32, this.x, this.fbuf, this.xb, push(c.dim, (bsz - 1) * c.dim, this.outNormOff, 0, 0, c.dim, 0, 0, c.eps), 1);
-      const gx = Math.min(this.output.rows, 65535);
-      const gy = Math.ceil(this.output.rows / 65535);
-      run(this.p.matmul, this.output.buf, this.xb, this.dummyF32, this.logitsBuf, push(this.output.ty, this.output.cols, this.output.rows, this.output.rb, 0, 0, 1), gx, gy, 1);
+      const o = this.output;
+      if (o.ty === 0 || o.ty === 1 || o.ty === 8 || o.ty === 12 || o.ty === 14) {
+        const wgRows = Math.ceil(o.rows / 8);
+        run(this.p.matmulVec, o.buf, this.xb, this.dummyF32, this.logitsBuf, push(o.ty, o.cols, o.rows, o.rb, 0, 0, 1), Math.min(wgRows, 65535), Math.ceil(wgRows / 65535), 1);
+      } else {
+        run(this.p.matmul, o.buf, this.xb, this.dummyF32, this.logitsBuf, push(o.ty, o.cols, o.rows, o.rb, 0, 0, 1), Math.min(o.rows, 65535), Math.ceil(o.rows / 65535), 1);
+      }
     }
     pass.end();
 
