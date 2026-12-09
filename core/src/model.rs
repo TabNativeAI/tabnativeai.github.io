@@ -1,7 +1,7 @@
 //! Decoder-only transformer for llama-family GGUF models (llama, qwen2, qwen3, smollm…).
 
 use crate::gguf::{type_block, type_name, Gguf};
-use crate::quant::{dequant_row, dot_rows, f16_table, f32_to_f16, QAct};
+use crate::quant::{dequant_row, dot_rows, QAct};
 
 #[derive(Clone, Copy)]
 pub struct W {
@@ -75,9 +75,11 @@ pub struct Model {
     output: W,
     layers: Vec<Layer>,
     rope_inv: Vec<f32>, // per pair frequency
-    // KV cache: [layer][pos][kv_dim]
-    kc: Vec<u16>, // KV cache in f16: half the memory of f32, lets bigger models fit in wasm32
-    vc: Vec<u16>,
+    // KV cache: [layer][pos][kv_dim] in symmetric int8 with per-head f32 scales
+    kc: Vec<i8>,
+    vc: Vec<i8>,
+    ks: Vec<f32>,
+    vs: Vec<f32>,
     pub pos: usize,
 }
 
@@ -291,8 +293,8 @@ impl Model {
         }
         let kv_dim = n_kv_heads * head_dim;
         let ctx = if alloc_kv {
-            // K and V, f16, every layer
-            let kv_per_token = (n_layers * kv_dim * 2 * 2) as u64;
+            // K and V in int8 + f32 scale per kv head, every layer
+            let kv_per_token = (n_layers * (kv_dim * 2 + n_kv_heads * 8)) as u64;
             fit_ctx(ctx_req, train_ctx, kv_per_token, memory_budget())?
         } else {
             ctx_req.min(train_ctx).max(256)
@@ -315,8 +317,10 @@ impl Model {
             file_type,
         };
         Ok(Model {
-            kc: if alloc_kv { vec![0u16; n_layers * ctx * kv_dim] } else { Vec::new() },
-            vc: if alloc_kv { vec![0u16; n_layers * ctx * kv_dim] } else { Vec::new() },
+            kc: if alloc_kv { vec![0i8; n_layers * ctx * kv_dim] } else { Vec::new() },
+            vc: if alloc_kv { vec![0i8; n_layers * ctx * kv_dim] } else { Vec::new() },
+            ks: if alloc_kv { vec![0f32; n_layers * ctx * n_kv_heads] } else { Vec::new() },
+            vs: if alloc_kv { vec![0f32; n_layers * ctx * n_kv_heads] } else { Vec::new() },
             cfg,
             embd,
             out_norm,
@@ -431,16 +435,17 @@ impl Model {
                 let mut kb = kk[b * kv_dim..(b + 1) * kv_dim].to_vec();
                 self.rope(&mut kb, pos);
                 let off = (li * c.ctx + pos) * kv_dim;
-                for (d, s) in self.kc[off..off + kv_dim].iter_mut().zip(&kb) {
-                    *d = f32_to_f16(*s);
-                }
-                for (d, s) in self.vc[off..off + kv_dim].iter_mut().zip(&vv[b * kv_dim..(b + 1) * kv_dim]) {
-                    *d = f32_to_f16(*s);
+                let soff = (li * c.ctx + pos) * nkv;
+                let vb = &vv[b * kv_dim..(b + 1) * kv_dim];
+                for kvh in 0..nkv {
+                    let hs = kvh * hd;
+                    self.ks[soff + kvh] = quant_kv_head(&kb[hs..hs + hd], &mut self.kc[off + hs..off + hs + hd]);
+                    self.vs[soff + kvh] = quant_kv_head(&vb[hs..hs + hd], &mut self.vc[off + hs..off + hs + hd]);
                 }
             }
             // attention
             let lbase = li * c.ctx * kv_dim;
-            let lut = f16_table();
+            let s_lbase = li * c.ctx * nkv;
             for b in 0..bsz {
                 let n = p0 + b + 1;
                 for h in 0..nh {
@@ -451,9 +456,9 @@ impl Model {
                         let kt = &self.kc[lbase + t * kv_dim + kvh * hd..lbase + t * kv_dim + (kvh + 1) * hd];
                         let mut s = 0f32;
                         for i in 0..hd {
-                            s += qh[i] * lut[kt[i] as usize];
+                            s += qh[i] * (kt[i] as f32);
                         }
-                        s *= scale;
+                        s *= self.ks[s_lbase + t * nkv + kvh] * scale;
                         scores[t] = s;
                         if s > mx {
                             mx = s;
@@ -469,10 +474,10 @@ impl Model {
                     let o = &mut att_out[b * q_dim + h * hd..b * q_dim + (h + 1) * hd];
                     o.iter_mut().for_each(|v| *v = 0.0);
                     for t in 0..n {
-                        let w = scores[t] * inv;
+                        let w = scores[t] * inv * self.vs[s_lbase + t * nkv + kvh];
                         let vt = &self.vc[lbase + t * kv_dim + kvh * hd..lbase + t * kv_dim + (kvh + 1) * hd];
                         for i in 0..hd {
-                            o[i] += w * lut[vt[i] as usize];
+                            o[i] += w * (vt[i] as f32);
                         }
                     }
                 }
@@ -520,7 +525,7 @@ impl Model {
     }
 
     pub fn kv_bytes(&self) -> usize {
-        (self.kc.len() + self.vc.len()) * 2
+        self.kc.len() + self.vc.len() + (self.ks.len() + self.vs.len()) * 4
     }
 
     pub fn gpu_manifest(&self) -> crate::json::J {
@@ -603,5 +608,27 @@ impl crate::traits::LanguageModel for Model {
     fn release_cpu_kv(&mut self) {
         self.kc = Vec::new();
         self.vc = Vec::new();
+        self.ks = Vec::new();
+        self.vs = Vec::new();
     }
+}
+
+#[inline]
+fn quant_kv_head(src: &[f32], dst: &mut [i8]) -> f32 {
+    let mut amax = 0.0f32;
+    for &v in src {
+        let a = v.abs();
+        if a > amax {
+            amax = a;
+        }
+    }
+    if amax == 0.0 {
+        dst.fill(0);
+        return 0.0;
+    }
+    let inv = 127.0 / amax;
+    for (d, &s) in dst.iter_mut().zip(src) {
+        *d = (s * inv).round().clamp(-127.0, 127.0) as i8;
+    }
+    amax / 127.0
 }

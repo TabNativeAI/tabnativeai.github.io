@@ -588,22 +588,40 @@ fn k_rope(@builtin(global_invocation_id) gid: vec3<u32>) {
   out[ib] = x0 * s + x1 * c;
 }
 
-// --- Store K/V into f16-packed cache: p.u0=kv_dim, p.u1=lbase_u32, p.u2=p0, p.u3=k_off, p.u4=v_off, p.u5=bsz ---
+// --- Store K/V into symmetric int8-packed cache (1 f32 scale + hd/4 u32s per head):
+// p.u0=n_kv_heads, p.u1=hd, p.u2=lbase_u32, p.u3=p0, p.u4=head_stride_u32, p.u5=kv_stride_u32 ---
 @compute @workgroup_size(64)
-fn k_kv_store(@builtin(global_invocation_id) gid: vec3<u32>) {
-  let idx = gid.x;
-  let half_kv = p.u0 / 2u;
-  if (idx >= p.u5 * half_kv) { return; }
-  let b = idx / half_kv;
-  let j = idx % half_kv;
-  let dst = p.u1 + (p.u2 + b) * half_kv + j;
-  let ko = p.u3 + b * p.u0 + 2u * j;
-  let vo = p.u4 + b * p.u0 + 2u * j;
-  kc[dst] = pack2x16float(vec2<f32>(a[ko], a[ko + 1u]));
-  vc[dst] = pack2x16float(vec2<f32>(b_buf[vo], b_buf[vo + 1u]));
+fn k_kv_store(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>) {
+  let tid = lid.x;
+  let kvh = wg.x;
+  let b = wg.y;
+  let hd = p.u1;
+  let src_base = (b * p.u0 + kvh) * hd;
+  let dst = p.u2 + (p.u3 + b) * p.u5 + kvh * p.u4;
+
+  var km = 0.0;
+  var vm = 0.0;
+  for (var i = tid; i < hd; i += 64u) {
+    km = max(km, abs(a[src_base + i]));
+    vm = max(vm, abs(b_buf[src_base + i]));
+  }
+  let k_absmax = reduce_max(tid, km);
+  let v_absmax = reduce_max(tid, vm);
+  if (tid == 0u) {
+    kc[dst] = bitcast<u32>(k_absmax);
+    vc[dst] = bitcast<u32>(v_absmax);
+  }
+  let k_inv = select(1.0 / k_absmax, 0.0, k_absmax == 0.0);
+  let v_inv = select(1.0 / v_absmax, 0.0, v_absmax == 0.0);
+  let q_words = hd >> 2u;
+  for (var j = tid; j < q_words; j += 64u) {
+    let o = src_base + 4u * j;
+    kc[dst + 1u + j] = pack4x8snorm(vec4<f32>(a[o], a[o + 1u], a[o + 2u], a[o + 3u]) * k_inv);
+    vc[dst + 1u + j] = pack4x8snorm(vec4<f32>(b_buf[o], b_buf[o + 1u], b_buf[o + 2u], b_buf[o + 3u]) * v_inv);
+  }
 }
 
-// --- Attention: p.u0=nh, p.u1=group, p.u2=hd, p.u3=kv_dim, p.u4=p0, p.u5=lbase_u32, p.u6=ctx, p.u7=scores_off, p.f0=scale ---
+// --- Attention: p.u0=nh, p.u1=group, p.u2=hd, p.u3=kv_stride_u32, p.u4=p0, p.u5=lbase_u32, p.u6=ctx, p.u7=scores_off, p.f0=scale ---
 // a = q (offset 0), out = att_out (0..bsz*q_dim) + scores (scores_off..)
 @compute @workgroup_size(64)
 fn k_attn(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>) {
@@ -615,19 +633,21 @@ fn k_attn(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_id) li
   let kvh = h / p.u1;
   let n = p.u4 + b + 1u;
   let q_base = (b * nh + h) * hd;
-  let half_kv = p.u3 / 2u;
-  let half_hd = hd / 2u;
+  let head_stride = 1u + (hd >> 2u);
+  let q_words = hd >> 2u;
   let sc_base = p.u7 + (b * nh + h) * p.u6;
 
   var mx = -1e30;
   for (var t = tid; t < n; t += 64u) {
-    let k_base = p.u5 + t * half_kv + kvh * half_hd;
+    let k_base = p.u5 + t * p.u3 + kvh * head_stride;
+    let k_scale = bitcast<f32>(kc[k_base]);
     var s = 0.0;
-    for (var j = 0u; j < half_hd; j += 1u) {
-      let kv = unpack2x16float(kc[k_base + j]);
-      s += a[q_base + 2u * j] * kv.x + a[q_base + 2u * j + 1u] * kv.y;
+    for (var j = 0u; j < q_words; j += 1u) {
+      let kv4 = unpack4x8snorm(kc[k_base + 1u + j]);
+      let q4 = vec4<f32>(a[q_base + 4u * j], a[q_base + 4u * j + 1u], a[q_base + 4u * j + 2u], a[q_base + 4u * j + 3u]);
+      s += dot(q4, kv4);
     }
-    s *= p.f0;
+    s *= k_scale * p.f0;
     out[sc_base + t] = s;
     mx = max(mx, s);
   }
@@ -643,12 +663,13 @@ fn k_attn(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_id) li
 
   for (var i = tid; i < hd; i += 64u) {
     var acc = 0.0;
-    let j = i >> 1u;
-    let hi = (i & 1u) != 0u;
+    let j = i >> 2u;
+    let lane = i & 3u;
     for (var t = 0u; t < n; t += 1u) {
-      let v2 = unpack2x16float(vc[p.u5 + t * half_kv + kvh * half_hd + j]);
-      let vv = select(v2.x, v2.y, hi);
-      acc += (out[sc_base + t] * inv) * vv;
+      let v_base = p.u5 + t * p.u3 + kvh * head_stride;
+      let v_scale = bitcast<f32>(vc[v_base]);
+      let v4 = unpack4x8snorm(vc[v_base + 1u + j]);
+      acc += (out[sc_base + t] * inv) * (v4[lane] * v_scale);
     }
     out[(b * nh + h) * hd + i] = acc;
   }
@@ -835,8 +856,9 @@ export class GpuRunner {
     device.queue.writeBuffer(this.fbuf, 0, fAll);
 
     const c = this.cfg;
-    const kvHalf = (c.n_kv_heads * c.head_dim) / 2;
-    const kvBytes = Math.max(4, c.n_layers * c.ctx * kvHalf * 4);
+    const headStride = 1 + (c.head_dim >> 2);
+    const kvStride = c.n_kv_heads * headStride;
+    const kvBytes = Math.max(4, c.n_layers * c.ctx * kvStride * 4);
     this.kc = this.#buf(kvBytes, GPUBufferUsage.STORAGE);
     this.vc = this.#buf(kvBytes, GPUBufferUsage.STORAGE);
     this.logitsBuf = this.#buf(c.vocab * 4, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC);
@@ -907,7 +929,8 @@ export class GpuRunner {
     this.#ensureBatch(bsz);
     const qDim = c.n_heads * c.head_dim;
     const kvDim = c.n_kv_heads * c.head_dim;
-    const kvHalf = kvDim / 2;
+    const headStride = 1 + (c.head_dim >> 2);
+    const kvStride = c.n_kv_heads * headStride;
     const group = c.n_heads / c.n_kv_heads;
     const scale = 1.0 / Math.sqrt(c.head_dim);
 
@@ -954,9 +977,9 @@ export class GpuRunner {
       run(this.p.rope, this.dummyU32, this.dummyF32, this.fbuf, this.q, push(qDim, c.head_dim, c.neox ? 1 : 0, p0, this.ropeInvOff, 0, bsz), Math.ceil((bsz * qDim / 2) / 64));
       run(this.p.rope, this.dummyU32, this.dummyF32, this.fbuf, this.kk, push(kvDim, c.head_dim, c.neox ? 1 : 0, p0, this.ropeInvOff, 0, bsz), Math.ceil((bsz * kvDim / 2) / 64));
 
-      const lbase = li * c.ctx * kvHalf;
-      run(this.p.kvStore, this.dummyU32, this.kk, this.vv, this.dummyF32, push(kvDim, lbase, p0, 0, 0, bsz), Math.ceil((bsz * kvHalf) / 64));
-      run(this.p.attn, this.dummyU32, this.q, this.dummyF32, this.att, push(c.n_heads, group, c.head_dim, kvDim, p0, lbase, c.ctx, bsz * qDim, scale), c.n_heads, bsz);
+      const lbase = li * c.ctx * kvStride;
+      run(this.p.kvStore, this.dummyU32, this.kk, this.vv, this.dummyF32, push(c.n_kv_heads, c.head_dim, lbase, p0, headStride, kvStride), c.n_kv_heads, bsz);
+      run(this.p.attn, this.dummyU32, this.q, this.dummyF32, this.att, push(c.n_heads, group, c.head_dim, kvStride, p0, lbase, c.ctx, bsz * qDim, scale), c.n_heads, bsz);
 
       matmul(l.wo, this.att, this.proj);
       run(this.p.add, this.dummyU32, this.proj, this.dummyF32, this.x, push(bsz * c.dim), Math.ceil((bsz * c.dim) / 64));
