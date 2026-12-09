@@ -48,7 +48,7 @@ async function loop() {
       post({ type: 'event', ev });
       if (TERMINAL.has(ev.ev)) break;
       if (ev.ev === 'tool_calls' && !ev.calls.every((c) => c.blocked)) break; // host must run tools
-      await yieldNow();
+      if (!gpu || ev.ev !== 'prefill') await yieldNow();
     }
   } catch (e) {
     post({ type: 'crashed', message: String(e?.message || e) });

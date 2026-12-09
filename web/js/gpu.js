@@ -887,6 +887,13 @@ export class GpuRunner {
     if (bsz <= this.maxBsz) return;
     this.maxBsz = bsz;
     const c = this.cfg;
+    const needSlots = c.n_layers * 20 + bsz + 64;
+    if (needSlots > this.maxSlots) {
+      this.maxSlots = needSlots;
+      this.dynBuf = this.#buf(this.maxSlots * DYN_STRIDE, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
+      this.dynU32 = new Uint32Array((this.maxSlots * DYN_STRIDE) / 4);
+      this.dynF32 = new Float32Array(this.dynU32.buffer);
+    }
     const qDim = c.n_heads * c.head_dim;
     const kvDim = c.n_kv_heads * c.head_dim;
     const S = GPUBufferUsage.STORAGE;

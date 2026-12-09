@@ -23,7 +23,7 @@ const DEFAULTS = {
   system: BASE_SYSTEM + (IS_EXT ? EXT_SYSTEM : ''),
   temperature: 0.4, top_p: 0.95, top_k: 40, min_p: 0.05, rep_penalty: 1.0,
   max_tokens: 768, max_steps: 12, ctx: 4096, think: false,
-  page_chars: 3000, attach_chars: 6000, max_result_chars: 4000, prefill_chunk: 32,
+  page_chars: 3000, attach_chars: 6000, max_result_chars: 4000, prefill_chunk: typeof navigator !== 'undefined' && navigator.gpu ? 128 : 32,
   auto_resume: true, auto_load: true, last_model: null,
 };
 
